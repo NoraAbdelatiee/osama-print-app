@@ -2293,9 +2293,10 @@
       clearInterval(alertTitleTimer);
       alertTitleTimer = null;
     }
+    const wasAlerting = Boolean(alertActiveOrderId);
     alertActiveOrderId = null;
     document.title = BASE_DOC_TITLE;
-    try { navigator.vibrate?.(0); } catch {}
+    try { if (wasAlerting && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(0); } catch {}
     const overlay = $('#incoming-order-alert');
     if (overlay) overlay.hidden = true;
   }
@@ -2351,7 +2352,7 @@
     if (adminSoundEnabled) {
       const ringOnce = () => {
         playTalabatChime();
-        try { navigator.vibrate?.([350, 120, 350, 120, 500]); } catch {}
+        try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.([350, 120, 350, 120, 500]); } catch {}
       };
       ringOnce();
       alertRingTimer = setInterval(ringOnce, 2600);
