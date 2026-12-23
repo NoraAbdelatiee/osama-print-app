@@ -1,15 +1,18 @@
-const CACHE_NAME = 'osama-print-v13';
+const CACHE_NAME = 'osama-print-v14';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './firebase-config.js',
   './app.js',
+  './privacy.html',
   './manifest.json',
   './assets/docs-card.webp',
   './assets/osama-logo.webp',
   './assets/icon-192.png',
-  './assets/icon-512.png'
+  './assets/icon-512.png',
+  './assets/icon-maskable-192.png',
+  './assets/icon-maskable-512.png'
 ];
 
 self.addEventListener('install', (event) => {
