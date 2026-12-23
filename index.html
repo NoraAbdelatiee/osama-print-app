@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
   <div class="app-stage">
@@ -90,6 +90,16 @@
 
         <!-- Service Card -->
         <section class="services-section" aria-label="خدمات الطباعة">
+          <button id="btn-home-address" class="home-addr-bar" type="button">
+            <span class="home-addr-main">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="#e61e53" style="flex-shrink:0;">
+                <path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7Zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z"/>
+              </svg>
+              <span id="home-address-label" class="home-addr-label">التوصيل إلى: اختر عنوانك</span>
+            </span>
+            <span class="home-addr-change">تغيير</span>
+          </button>
+
           <div class="services-grid">
             <button id="card-service-docs" class="service-card" type="button">
               <div class="service-card-body">
@@ -125,6 +135,25 @@
               </div>
             </div>
             <span class="bonus-balance-pill" id="home-bonus-balance">0 نقطة</span>
+          </button>
+
+          <!-- Quick Track Order Card -->
+          <button id="btn-open-track-sheet" class="home-track-card" type="button">
+            <div class="bonus-strip-right">
+              <span class="home-track-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 7h11v8H3z"/>
+                  <path d="M14 10h4l3 3v2h-7z"/>
+                  <circle cx="7" cy="17" r="2"/>
+                  <circle cx="17" cy="17" r="2"/>
+                </svg>
+              </span>
+              <div>
+                <p class="bonus-strip-title" id="home-track-title">تتبع طلبك</p>
+                <p class="bonus-strip-sub" style="color:var(--text-secondary);" id="home-track-sub">تابع حالة التوصيل أو ابحث برقم الطلب</p>
+              </div>
+            </div>
+            <span class="home-track-cta" id="home-track-cta">تتبع الآن</span>
           </button>
         </section>
 
@@ -188,6 +217,12 @@
                 </svg>
                 <span>تواصل واتساب</span>
               </button>
+              <a id="btn-footer-call" class="footer-pill-btn" href="tel:0106108300">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92Z"/>
+                </svg>
+                <span id="footer-call-label" dir="ltr">0106108300</span>
+              </a>
               <button id="btn-footer-orders" class="footer-pill-btn" type="button">
                 <span>طلباتي السابقة</span>
               </button>
@@ -595,8 +630,12 @@
 
             <div id="extra-instapay" class="pay-extra-box" hidden>
               <div class="copy-line">
-                <span id="pay-instapay-handle">osamaprint@instapay</span>
-                <button type="button" class="copy-btn" data-copy-target="pay-instapay-handle">نسخ</button>
+                <span id="pay-instapay-phone">01286111015</span>
+                <button type="button" class="copy-btn" data-copy-target="pay-instapay-phone">نسخ الرقم</button>
+              </div>
+              <div class="copy-line">
+                <span id="pay-instapay-handle">pay33@instpay</span>
+                <button type="button" class="copy-btn" data-copy-target="pay-instapay-handle">نسخ العنوان</button>
               </div>
               <input id="input-instapay-ref" type="text" class="text-input" placeholder="رقم مرجعي أو اسم الحساب المحوّل منه (اختياري)" />
             </div>
@@ -616,7 +655,7 @@
 
             <div id="extra-vfcash" class="pay-extra-box" hidden>
               <div class="copy-line">
-                <span id="pay-vfcash-number">01000000000</span>
+                <span id="pay-vfcash-number">0106108300</span>
                 <button type="button" class="copy-btn" data-copy-target="pay-vfcash-number">نسخ</button>
               </div>
               <input id="input-vfcash-ref" type="tel" class="text-input" placeholder="رقم المحفظة المحوّل منها (اختياري)" />
@@ -752,6 +791,7 @@
             </button>
             <h2 class="topbar-title">طلباتي السابقة</h2>
           </div>
+          <button id="btn-orders-track-code" class="add-files-pill" type="button">تتبع برقم الطلب</button>
         </header>
         <div id="orders-list-container" class="orders-scroll"></div>
       </section>
@@ -772,6 +812,7 @@
         </header>
 
         <div class="orders-scroll">
+          <div id="admin-fb-status" class="fb-status-pill is-local" hidden></div>
           <div class="admin-tabs">
             <button type="button" class="admin-tab is-active" data-admin-tab="orders">الطلبات الواردة</button>
             <button type="button" class="admin-tab" data-admin-tab="settings">الأسعار والإعدادات</button>
@@ -913,6 +954,30 @@
   </div>
 
   <!-- ============================================================
+       BOTTOM SHEET 3B: TRACK ORDER BY CODE
+       ============================================================ -->
+  <div id="sheet-track" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheet-track-title">
+    <div class="sheet-wrap">
+      <button class="sheet-close-circle" type="button" data-close-sheet="sheet-track" aria-label="إغلاق">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div class="sheet-panel">
+        <h2 id="sheet-track-title" class="sheet-title">تتبع حالة الطلب</h2>
+        <p class="sheet-sub">اكتب رقم الطلب (مثال: <strong>OS-4821</strong>) أو اختر من طلباتك بالأسفل</p>
+
+        <form id="form-track-order" class="panel-card" style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+          <input id="input-track-code" type="text" class="text-input" style="direction:ltr;flex:1;" placeholder="OS-1234" required />
+          <button class="btn-primary" type="submit" style="min-height:42px;padding:0 16px;font-size:13.5px;">بحث</button>
+        </form>
+
+        <div id="track-recent-orders"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
        BOTTOM SHEET 4: GOOGLE SIGN-IN & ACCOUNT
        ============================================================ -->
   <div id="sheet-auth" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheet-auth-title">
@@ -935,6 +1000,10 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=10"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js?v=11"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

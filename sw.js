@@ -1,8 +1,9 @@
-const CACHE_NAME = 'osama-print-v10';
+const CACHE_NAME = 'osama-print-v11';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './firebase-config.js',
   './app.js',
   './manifest.json',
   './assets/docs-card.webp',

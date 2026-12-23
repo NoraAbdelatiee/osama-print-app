@@ -19,7 +19,8 @@
   const DEFAULT_CONFIG = {
     brandName: 'مركز أسامة',
     fullName: 'مركز أسامة للطباعة والتصوير',
-    whatsapp: '201000000000',
+    whatsapp: '20106108300',
+    centerPhone: '0106108300',
     etaText: 'توصيل خلال 30 دقيقة',
     deliveryNotice: 'التوصيل السريع متاح خلال 25 - 40 دقيقة داخل نطاق المركز',
     deliveryFee: 15,
@@ -29,8 +30,9 @@
     priceDoubleSided: 1.0,
     pricePhotoExtra: 3.0,
     finishingFees: { none: 0, staple: 2, spiral: 15, folder: 5 },
-    instapayHandle: 'osamaprint@instapay',
-    vfCashNumber: '01000000000',
+    instapayPhone: '01286111015',
+    instapayHandle: 'pay33@instpay',
+    vfCashNumber: '0106108300',
     couponCode: 'OSAMA10',
     couponPercent: 10,
     pointsPerEgp: 1,
@@ -189,14 +191,28 @@
     }
   }
 
-  const saved = loadPersisted();
-  const savedUser = saved?.user?.email ? saved.user : null;
-  const savedUserBucket = savedUser ? loadJsonKey(userDataKey(savedUser.email)) : saved;
-  const migratedConfig = { ...DEFAULT_CONFIG, ...(saved?.config || {}) };
-  if (saved?.config && Number(saved.config.priceBw) === 2.5 && Number(saved.config.priceColor) === 6) {
-    migratedConfig.priceBw = DEFAULT_CONFIG.priceBw;
-    migratedConfig.priceColor = DEFAULT_CONFIG.priceColor;
+  const fbCfg = window.OSAMA_FIREBASE_CONFIG || {};
+  const fbEnabled = Boolean(fbCfg.apiKey && fbCfg.projectId && window.firebase && typeof window.firebase.initializeApp === 'function');
+  let fbApp = null;
+  let fbAuth = null;
+  let fbDb = null;
+  let fbOrdersUnsub = null;
+  let fbUserUnsub = null;
+  if (fbEnabled) {
+    try {
+      fbApp = firebase.apps?.length ? firebase.app() : firebase.initializeApp(fbCfg);
+      fbAuth = firebase.auth();
+      fbDb = firebase.firestore();
+    } catch {
+      fbApp = null; fbAuth = null; fbDb = null;
+    }
   }
+
+  const saved = loadPersisted();
+  const savedUser = fbAuth ? null : (saved?.user?.email ? saved.user : null);
+  const savedUserBucket = savedUser ? loadJsonKey(userDataKey(savedUser.email)) : saved;
+  // Always load fresh DEFAULT_CONFIG when offline/static so GitHub updates reach every browser immediately
+  const migratedConfig = { ...DEFAULT_CONFIG };
 
   const state = {
     config: migratedConfig,
@@ -262,6 +278,18 @@
 
       if (state.user?.email) {
         localStorage.setItem(userDataKey(state.user.email), JSON.stringify(userPayload));
+        if (fbDb && fbAuth?.currentUser) {
+          fbDb.collection('users').doc(state.user.email.toLowerCase()).set({
+            email: state.user.email.toLowerCase(),
+            name: state.user.name,
+            picture: state.user.picture || '',
+            addresses: state.addresses,
+            selectedAddressId: state.selectedAddressId,
+            bonusPoints: userPayload.bonusPoints,
+            bonusHistory: userPayload.bonusHistory,
+            updatedAtMs: Date.now()
+          }, { merge: true }).catch(() => {});
+        }
       }
 
       localStorage.setItem(ALL_ORDERS_KEY, JSON.stringify((state.allOrders || []).slice(0, 100)));
@@ -314,6 +342,11 @@
   }
 
   function signOutUser() {
+    if (fbOrdersUnsub) { try { fbOrdersUnsub(); } catch {} fbOrdersUnsub = null; }
+    if (fbUserUnsub) { try { fbUserUnsub(); } catch {} fbUserUnsub = null; }
+    if (fbAuth) {
+      fbAuth.signOut().catch(() => {});
+    }
     if (window.google?.accounts?.id?.disableAutoSelect) {
       try { window.google.accounts.id.disableAutoSelect(); } catch {}
     }
@@ -389,6 +422,7 @@
     if (el) el.classList.add('is-open');
     if (id === 'sheet-address') renderAddresses();
     if (id === 'sheet-bonus') renderBonusWallet();
+    if (id === 'sheet-track') renderTrackSheet();
     if (id === 'sheet-auth') renderAuthSheet();
   }
 
@@ -589,13 +623,48 @@
     }
 
     const clientId = String(state.config.googleClientId || '').trim();
+    if (fbAuth) {
+      container.innerHTML = `
+        <div class="panel-card" style="display:flex;flex-direction:column;gap:12px;text-align:center;">
+          <p style="margin:0;font-size:12.5px;color:var(--text-secondary);font-weight:600;line-height:1.6;">
+            سجّل دخول بحساب Google الرسمي لمزامنة طلباتك ونقاطك وعناوينك على كل أجهزتك عبر <strong>Firebase</strong>.
+          </p>
+          <button id="btn-firebase-google-login" type="button" class="google-signin-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5A9.5 9.5 0 0 0 2.5 12 9.5 9.5 0 0 0 12 21.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.1-1.6H12Z"/>
+            </svg>
+            <span>المتابعة بحساب Google</span>
+          </button>
+          <p style="margin:0;font-size:11px;color:var(--text-muted);font-weight:600;">
+            لوحة الإدارة محمية من السيرفر لصالح إيميل صاحب المركز فقط.
+          </p>
+        </div>
+      `;
+      $('#btn-firebase-google-login')?.addEventListener('click', () => {
+        const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        fbAuth.signInWithPopup(provider)
+          .then(() => {
+            closeSheet('sheet-auth');
+          })
+          .catch((err) => {
+            if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')) {
+              fbAuth.signInWithRedirect(provider);
+            } else if (err && err.code !== 'auth/popup-closed-by-user') {
+              showToast('تعذر تسجيل الدخول: ' + (err.message || err.code));
+            }
+          });
+      });
+      return;
+    }
+
     container.innerHTML = `
       <div class="panel-card" style="display:flex;flex-direction:column;gap:10px;">
         <div id="gis-btn-wrap" class="google-btn-wrap" ${clientId ? '' : 'hidden'}></div>
 
         <div id="google-setup-note" style="font-size:11.8px;line-height:1.6;color:var(--text-secondary);background:var(--sky-tint);padding:10px 12px;border-radius:12px;border:1px solid #cce7f7;" ${clientId ? 'hidden' : ''}>
-          <strong>تسجيل الدخول بحساب Google:</strong>
-          لتفعيل زر Google الرسمي، أضف <strong>Google OAuth Client ID</strong> من داخل إعدادات المركز بعد الدخول بحساب صاحب المركز. وحتى ذلك الحين يمكنك التجربة فوراً بالأسفل:
+          <strong>وضع تجريبي (قبل ربط Firebase):</strong>
+          لتفعيل تسجيل الدخول الرسمي بـ Google ومزامنة الأسعار والطلبات أونلاين، أضف إعدادات Firebase في ملف <strong>firebase-config.js</strong> (راجع <strong>FIREBASE_SETUP.md</strong>). وحتى ذلك الحين يمكنك التجربة فوراً:
         </div>
 
         <form id="form-google-demo" style="display:flex;flex-direction:column;gap:9px;">
@@ -680,6 +749,42 @@
     $('#home-docs-price').textContent = `ابتداءً من ${cfg.priceBw.toFixed(2)} ج.م./صفحة • وجهين ${Number(cfg.priceDoubleSided ?? 1).toFixed(2)} ج.م.`;
     $('#home-bonus-sub').textContent = `كل ${blockSize} ج.م. = ${blockSize} نقطة • الـ ${blockSize} نقطة بـ ${blockVal} ج.م.`;
     $('#home-bonus-balance').textContent = `${pts} نقطة`;
+
+    // Home Address Bar
+    const addr = getSelectedAddress();
+    const homeAddrEl = $('#home-address-label');
+    if (homeAddrEl) {
+      homeAddrEl.textContent = addr
+        ? `التوصيل إلى: ${addr.label} - ${addr.street}`
+        : 'اختر عنوان التوصيل';
+    }
+
+    // Home Track Order Card
+    const latestOrder = state.orders[0];
+    const trackTitle = $('#home-track-title');
+    const trackSub = $('#home-track-sub');
+    const trackCta = $('#home-track-cta');
+    if (trackTitle && trackSub && trackCta) {
+      if (latestOrder) {
+        const st = STATUS_META[latestOrder.statusIndex] || STATUS_META[0];
+        trackTitle.textContent = `تتبع طلبك: ${latestOrder.code}`;
+        trackSub.textContent = st.label;
+        trackCta.textContent = 'تتبع الآن';
+      } else {
+        trackTitle.textContent = 'تتبع طلبك';
+        trackSub.textContent = 'تابع حالة التوصيل أو ابحث برقم الطلب';
+        trackCta.textContent = 'بحث برقم';
+      }
+    }
+
+    // Customer service call button
+    const callBtn = $('#btn-footer-call');
+    const callLbl = $('#footer-call-label');
+    const cPhone = String(cfg.centerPhone || '0106108300').trim();
+    if (callBtn && callLbl) {
+      callBtn.href = `tel:${cPhone.replace(/[^\d+]/g, '')}`;
+      callLbl.textContent = cPhone;
+    }
 
     renderAuthUI();
 
@@ -1427,6 +1532,37 @@
     return state.addresses.find((a) => a.id === state.selectedAddressId) || state.addresses[0] || null;
   }
 
+  function renderTrackSheet() {
+    const box = $('#track-recent-orders');
+    if (!box) return;
+    const list = state.orders || [];
+    if (list.length === 0) {
+      box.innerHTML = `<div class="panel-card" style="text-align:center;font-size:12.5px;color:var(--text-muted);font-weight:700;">لا توجد طلبات محفوظة على هذا الحساب بعد — يمكنك البحث برقم الطلب بالأعلى أو تنفيذ طلب جديد.</div>`;
+      return;
+    }
+    box.innerHTML = list.slice(0, 6).map((ord) => {
+      const st = STATUS_META[ord.statusIndex] || STATUS_META[0];
+      return `
+        <button type="button" class="saved-addr-card" data-track-open="${ord.id}">
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <strong style="direction:ltr;font-size:13.5px;">${escapeHtml(ord.code)}</strong>
+              <span class="order-status-badge ${st.cls}">${st.label}</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-secondary);margin-top:3px;">${escapeHtml(ord.createdAt)} • ${fmt(ord.totals.grandTotal)}</div>
+          </div>
+          <span style="font-size:12px;font-weight:800;color:var(--primary);align-self:center;">عرض ←</span>
+        </button>`;
+    }).join('');
+    box.querySelectorAll('[data-track-open]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.activeOrderId = b.dataset.trackOpen;
+        closeSheet('sheet-track');
+        showView('tracking');
+      });
+    });
+  }
+
   function renderAddresses() {
     const container = $('#saved-addresses-list');
     container.innerHTML = state.addresses
@@ -1448,7 +1584,8 @@
         state.selectedAddressId = btn.dataset.pickAddr;
         persist();
         closeSheet('sheet-address');
-        renderCart();
+        renderHome();
+        if (state.currentView === 'cart') renderCart();
         showToast('تم تحديث عنوان التوصيل');
       });
     });
@@ -1459,6 +1596,8 @@
      ---------------------------------------------------------- */
   function renderPayment() {
     const cfg = state.config;
+    const instaPhoneEl = $('#pay-instapay-phone');
+    if (instaPhoneEl) instaPhoneEl.textContent = cfg.instapayPhone || '01286111015';
     $('#pay-instapay-handle').textContent = cfg.instapayHandle;
     $('#pay-vfcash-number').textContent = cfg.vfCashNumber;
 
@@ -1546,6 +1685,7 @@
       customerEmail: state.user?.email || 'زائر',
       customerName: state.user?.name || 'عميل زائر',
       createdAt: nowLabel,
+      createdAtMs: Date.now(),
       statusIndex: 0,
       paymentLabel: payLabels[state.paymentMethod] || 'نقداً عند الاستلام',
       address: { ...addr },
@@ -1559,6 +1699,12 @@
     state.orders.unshift(order);
     state.allOrders = state.allOrders || [];
     state.allOrders.unshift(order);
+
+    if (fbDb) {
+      fbDb.collection('orders').doc(order.id).set(order).catch(() => {
+        showToast('تم حفظ الطلب محلياً — تحقق من اتصال الإنترنت للمزامنة');
+      });
+    }
     state.activeOrderId = order.id;
     state.cart = [];
     state.appliedCoupon = '';
@@ -1647,7 +1793,7 @@
       <div class="panel-card">
         <div class="panel-head">
           <h3 class="panel-title">حالة الطلب</h3>
-          <button id="btn-sim-next-status" type="button" class="link-dotted" style="color:var(--primary);">تحديث الحالة (تجربة)</button>
+          ${(!fbDb || isAdminUser()) ? `<button id="btn-sim-next-status" type="button" class="link-dotted" style="color:var(--primary);">تحديث الحالة${fbDb ? '' : ' (تجربة)'}</button>` : ''}
         </div>
         <div class="timeline">
           ${STATUS_META.map((st, idx) => {
@@ -1667,6 +1813,13 @@
               </div>`;
           }).join('')}
         </div>
+      </div>
+
+      <div class="panel-card">
+        <h3 class="panel-title" style="margin-bottom:6px; font-size:14.5px;">عنوان التوصيل</h3>
+        <div style="font-size:13px;font-weight:800;color:var(--text-main);">${escapeHtml(order.address?.label || 'العنوان')} • <span dir="ltr">${escapeHtml(order.address?.phone || '')}</span></div>
+        <div style="font-size:12.2px;color:var(--text-secondary);margin-top:2px;">${escapeHtml(order.address?.street || '')}${order.address?.details ? ` — ${escapeHtml(order.address.details)}` : ''}</div>
+        ${order.address?.note ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">ملاحظة للمندوب: ${escapeHtml(order.address.note)}</div>` : ''}
       </div>
 
       <div class="panel-card">
@@ -1705,6 +1858,9 @@
     $('#btn-sim-next-status')?.addEventListener('click', () => {
       if (order.statusIndex < STATUS_META.length - 1) {
         order.statusIndex += 1;
+        if (fbDb && isAdminUser()) {
+          fbDb.collection('orders').doc(order.id).update({ statusIndex: order.statusIndex }).catch(() => {});
+        }
         persist();
         renderTracking();
       } else {
@@ -1765,8 +1921,10 @@
     const tabsBar = $('#view-admin .admin-tabs');
     const ordersTab = $('#admin-tab-orders');
     const settingsTab = $('#admin-tab-settings');
+    const fbBadge = $('#admin-fb-status');
 
     if (!isAdminUser()) {
+      if (fbBadge) fbBadge.hidden = true;
       if (tabsBar) tabsBar.hidden = true;
       settingsTab.hidden = true;
       ordersTab.hidden = false;
@@ -1788,6 +1946,13 @@
       return;
     }
 
+    if (fbBadge) {
+      fbBadge.hidden = false;
+      fbBadge.className = `fb-status-pill ${fbDb ? 'is-live' : 'is-local'}`;
+      fbBadge.textContent = fbDb
+        ? '🟢 متصل بـ Firebase لايف — التعديلات تظهر فوراً لكل العملاء'
+        : '🟡 وضع محلي — أضف إعدادات Firebase في firebase-config.js للتزامن الفوري';
+    }
     if (tabsBar) tabsBar.hidden = false;
     $$('.admin-tab').forEach((t) => t.classList.toggle('is-active', t.dataset.adminTab === state.adminTab));
     ordersTab.hidden = state.adminTab !== 'orders';
@@ -1835,6 +2000,9 @@
           const ordMine = (state.orders || []).find((o) => o.id === oid);
           if (ordAll) ordAll.statusIndex = nextIdx;
           if (ordMine) ordMine.statusIndex = nextIdx;
+          if (fbDb) {
+            fbDb.collection('orders').doc(oid).update({ statusIndex: nextIdx }).catch(() => {});
+          }
           // Also sync into the customer's own localStorage bucket if stored
           if (ordAll?.customerEmail && ordAll.customerEmail.includes('@')) {
             const bk = loadJsonKey(userDataKey(ordAll.customerEmail));
@@ -1859,9 +2027,15 @@
             <label class="field-label">اسم المركز المختصر</label>
             <input name="brandName" class="text-input" value="${escapeHtml(c.brandName)}" required />
           </div>
-          <div class="field-group">
-            <label class="field-label">رقم الواتساب لاستقبال الطلبات (بكود الدولة)</label>
-            <input name="whatsapp" class="text-input" value="${escapeHtml(c.whatsapp)}" style="direction:ltr;" required />
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label">رقم خدمة العملاء</label>
+              <input name="centerPhone" class="text-input" value="${escapeHtml(c.centerPhone || '0106108300')}" style="direction:ltr;" required />
+            </div>
+            <div class="field-group">
+              <label class="field-label">رقم الواتساب (بكود الدولة)</label>
+              <input name="whatsapp" class="text-input" value="${escapeHtml(c.whatsapp)}" style="direction:ltr;" required />
+            </div>
           </div>
           <div class="form-grid-2">
             <div class="field-group">
@@ -1899,13 +2073,17 @@
           </div>
           <div class="form-grid-2">
             <div class="field-group">
+              <label class="field-label">رقم InstaPay</label>
+              <input name="instapayPhone" class="text-input" value="${escapeHtml(c.instapayPhone || '01286111015')}" style="direction:ltr;" />
+            </div>
+            <div class="field-group">
               <label class="field-label">حساب InstaPay</label>
               <input name="instapayHandle" class="text-input" value="${escapeHtml(c.instapayHandle)}" style="direction:ltr;" />
             </div>
-            <div class="field-group">
-              <label class="field-label">رقم فودافون كاش</label>
-              <input name="vfCashNumber" class="text-input" value="${escapeHtml(c.vfCashNumber)}" style="direction:ltr;" />
-            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label">رقم فودافون كاش</label>
+            <input name="vfCashNumber" class="text-input" value="${escapeHtml(c.vfCashNumber)}" style="direction:ltr;" />
           </div>
           <div class="field-group">
             <label class="field-label">Google OAuth Client ID (لتفعيل تسجيل الدخول الرسمي)</label>
@@ -1960,6 +2138,7 @@
           ...state.config,
           brandName: String(fd.get('brandName')).trim() || DEFAULT_CONFIG.brandName,
           fullName: `${String(fd.get('brandName')).trim() || DEFAULT_CONFIG.brandName} للطباعة والتصوير`,
+          centerPhone: String(fd.get('centerPhone')).trim() || DEFAULT_CONFIG.centerPhone,
           whatsapp: String(fd.get('whatsapp')).trim() || DEFAULT_CONFIG.whatsapp,
           priceBw: Number(fd.get('priceBw')) || 0,
           priceColor: Number(fd.get('priceColor')) || 0,
@@ -1968,6 +2147,7 @@
           deliveryFee: Number(fd.get('deliveryFee')) || 0,
           freeDeliveryThreshold: Number(fd.get('freeDeliveryThreshold')) || 0,
           couponCode: String(fd.get('couponCode')).trim().toUpperCase(),
+          instapayPhone: String(fd.get('instapayPhone')).trim(),
           instapayHandle: String(fd.get('instapayHandle')).trim(),
           vfCashNumber: String(fd.get('vfCashNumber')).trim(),
           googleClientId: String(fd.get('googleClientId')).trim(),
@@ -1976,8 +2156,14 @@
           pointsBlockValueEgp: Math.max(0, Number(fd.get('pointsBlockValueEgp')) || 0)
         };
         persist();
+        if (fbDb) {
+          fbDb.collection('settings').doc('center').set(state.config, { merge: true })
+            .then(() => showToast('تم حفظ الإعدادات ومزامنتها فوراً لكل العملاء!'))
+            .catch(() => showToast('تم الحفظ محلياً — تعذرت المزامنة مع Firebase'));
+        } else {
+          showToast('تم حفظ الإعدادات محلياً (اربط Firebase للمزامنة لكل العملاء)');
+        }
         renderHome();
-        showToast('تم حفظ أسعار وإعدادات المركز!');
       });
 
       $('#btn-reset-settings').addEventListener('click', () => {
@@ -2012,7 +2198,35 @@
     $('#input-faq-search').addEventListener('input', (e) => renderFaq(e.target.value));
 
     $('#btn-open-auth')?.addEventListener('click', () => openSheet('sheet-auth'));
+    $('#btn-home-address')?.addEventListener('click', () => openSheet('sheet-address'));
+    $('#btn-open-track-sheet')?.addEventListener('click', () => openSheet('sheet-track'));
+    $('#btn-orders-track-code')?.addEventListener('click', () => openSheet('sheet-track'));
     $('#btn-open-orders').addEventListener('click', () => showView('orders'));
+
+    $('#form-track-order')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const rawCode = $('#input-track-code').value.trim().toUpperCase();
+      if (!rawCode) return;
+      let match = (state.orders || []).find((o) => String(o.code).toUpperCase() === rawCode)
+        || (isAdminUser() ? (state.allOrders || []).find((o) => String(o.code).toUpperCase() === rawCode) : null);
+      if (!match && fbDb) {
+        try {
+          const snap = await fbDb.collection('orders').where('code', '==', rawCode).limit(1).get();
+          if (!snap.empty) {
+            const docData = { id: snap.docs[0].id, ...snap.docs[0].data() };
+            match = docData;
+            if (!state.orders.some((o) => o.id === docData.id)) state.orders.unshift(docData);
+          }
+        } catch {}
+      }
+      if (match) {
+        state.activeOrderId = match.id;
+        closeSheet('sheet-track');
+        showView('tracking');
+      } else {
+        showToast(`لم يتم العثور على طلب برقم ${rawCode}`);
+      }
+    });
     $('#btn-open-bonus-sheet').addEventListener('click', () => openSheet('sheet-bonus'));
     $('#btn-footer-orders').addEventListener('click', () => showView('orders'));
     $('#btn-open-admin').addEventListener('click', () => {
@@ -2219,7 +2433,8 @@
       persist();
       e.target.reset();
       closeSheet('sheet-address');
-      renderCart();
+      renderHome();
+      if (state.currentView === 'cart') renderCart();
       showToast('تم حفظ العنوان الجديد');
     });
 
@@ -2278,7 +2493,87 @@
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 
+  function startFirebaseSync() {
+    if (!fbDb || !fbAuth) return;
+
+    // 1. Live center settings & prices listener (instant update on ALL devices!)
+    fbDb.collection('settings').doc('center').onSnapshot((doc) => {
+      if (doc.exists) {
+        state.config = { ...DEFAULT_CONFIG, ...doc.data() };
+        renderHome();
+        if (state.currentView === 'details') renderDetails();
+        if (state.currentView === 'cart') renderCart();
+        if (state.currentView === 'payment') renderPayment();
+        if (state.currentView === 'admin' && state.adminTab === 'settings') renderAdmin();
+      }
+    }, () => {});
+
+    // 2. Real Google Auth session listener
+    fbAuth.onAuthStateChanged((fbUser) => {
+      if (fbOrdersUnsub) { try { fbOrdersUnsub(); } catch {} fbOrdersUnsub = null; }
+      if (fbUserUnsub) { try { fbUserUnsub(); } catch {} fbUserUnsub = null; }
+
+      if (!fbUser) {
+        state.user = null;
+        renderAuthUI();
+        renderHome();
+        return;
+      }
+
+      const email = String(fbUser.email || '').trim().toLowerCase();
+      state.user = {
+        email,
+        name: fbUser.displayName || email.split('@')[0],
+        picture: fbUser.photoURL || '',
+        provider: 'google'
+      };
+      renderAuthUI();
+      renderHome();
+
+      // Sync customer's addresses & loyalty points live
+      fbUserUnsub = fbDb.collection('users').doc(email).onSnapshot((doc) => {
+        if (doc.exists) {
+          const data = doc.data();
+          if (Array.isArray(data.addresses) && data.addresses.length > 0) {
+            state.addresses = data.addresses;
+            state.selectedAddressId = data.selectedAddressId || data.addresses[0].id;
+          }
+          if (Number.isFinite(Number(data.bonusPoints))) {
+            state.bonusPoints = Math.max(0, Math.round(Number(data.bonusPoints)));
+          }
+          if (Array.isArray(data.bonusHistory)) {
+            state.bonusHistory = data.bonusHistory.filter((h) => typeof h?.points === 'number');
+          }
+          renderHome();
+          if (state.currentView === 'payment') renderPayment();
+        }
+      }, () => {});
+
+      // Subscribe to orders (owner sees ALL orders across all devices)
+      if (isAdminUser()) {
+        fbOrdersUnsub = fbDb.collection('orders').orderBy('createdAtMs', 'desc').limit(100).onSnapshot((snap) => {
+          state.allOrders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          state.orders = state.allOrders.filter((o) => String(o.customerEmail || '').toLowerCase() === email);
+          renderHome();
+          if (state.currentView === 'admin') renderAdmin();
+          if (state.currentView === 'orders') renderOrders();
+          if (state.currentView === 'tracking') renderTracking();
+        }, () => {});
+      } else {
+        fbOrdersUnsub = fbDb.collection('orders').where('customerEmail', '==', email).onSnapshot((snap) => {
+          state.orders = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+          renderHome();
+          if (state.currentView === 'orders') renderOrders();
+          if (state.currentView === 'tracking') renderTracking();
+        }, () => {});
+      }
+    });
+  }
+
   // Initialize
   bindEvents();
   renderHome();
+  startFirebaseSync();
 })();

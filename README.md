@@ -53,32 +53,29 @@
      - قواعد النقاط وقيمة الباقة (+ زر تجريبي لإضافة `+1000 نقطة`)
      - متابعة وتحديث حالة طلبات جميع العملاء.
 
-### تفعيل زر تسجيل الدخول الرسمي بـ Google
-1. أنشئ مشروعاً مجانياً في [Google Cloud Console](https://console.cloud.google.com/apis/credentials).
-2. أنشئ **OAuth 2.0 Client ID** (نوع `Web application`) وأضف رابط موقعك (مثلاً `https://noraabdelatiee.github.io`) ضمن **Authorized JavaScript origins**.
-3. الصق الـ Client ID داخل حقل `Google OAuth Client ID` في **لوحة المركز → الأسعار والإعدادات** (أو في `DEFAULT_CONFIG.googleClientId` داخل `app.js`).
+   - قواعد **Firebase Firestore Security Rules** جاهزة في [firestore.rules](firestore.rules) لحماية الأسعار والطلبات على السيرفر لصالح إيميل `noraabdelatiee@gmail.com`.
 
-> **تنبيه أمني:** التحقق الحالي من إيميل المالك يتم على المتصفح (`localStorage`). للحماية الكاملة على سيرفر مركزي ومزامنة الطلبات والنقاط بين أجهزة العملاء وجهاز المركز، يُنصح بربط **Firebase Authentication (Google)** مع **Firestore** في المرحلة القادمة.
+### تفعيل Firebase (تحديث الأسعار والطلبات والنقاط لايف لكل العملاء)
+راجع الدليل المصور والمبسّط في [FIREBASE_SETUP.md](FIREBASE_SETUP.md) ثم الصق إعدادات المشروع في [firebase-config.js](firebase-config.js).
+
+### بيانات الدفع والتواصل الافتراضية
+- **خدمة العملاء / الواتساب:** `0106108300`
+- **InstaPay:** رقم `01286111015` — عنوان `pay33@instpay`
+- **العنوان وتتبع الطلب:** متاحان مباشرة من **الشاشة الرئيسية** (`التوصيل إلى` و `تتبع طلبك` برقم الطلب).
 
 ## هيكل الملفات
 
 - `index.html` — هيكل جميع الشاشات والنوافذ السفلية.
 - `styles.css` — التصميم ونظام الألوان المتجاوب (متناسق مع اللون الأحمر الرسمي لشعار المركز `#aa0203`).
-- `app.js` — منطق التسعير والملفات والسلة والبونص والتتبع ولوحة الإدارة.
+- `firebase-config.js` — ملف إعدادات Firebase لربط Auth و Firestore بسهولة.
+- `firestore.rules` — قواعد أمان Firestore لحماية لوحة الإدارة والطلبات.
+- `FIREBASE_SETUP.md` — دليل عربي خطوة بخطوة لتفعيل Firebase خلال 5 دقائق.
+- `app.js` — منطق التسعير والملفات والسلة والنقاط والتتبع والمزامنة مع Firebase ولوحة الإدارة.
 - `standalone.html` — نسخة واحدة مجمعة (`Single-file`) تعمل مباشرة دون سيرفر.
 - `manifest.json` و `sw.js` — إعدادات التثبيت كتطبيق موبايل (`PWA`).
 - `assets/` — شعار مركز أسامة الرسمي (`osama-logo.webp`)، الرسومات التوضيحية، وأيقونات التطبيق.
 
-## التشغيل والنشر
+## الرابط المباشر والنشر
+- **التطبيق المباشر (GitHub Pages):** https://noraabdelatiee.github.io/osama-print-app/
+- **المستودع:** https://github.com/NoraAbdelatiee/osama-print-app
 
-### تجربة محلية
-```bash
-cd /home/antigravity/osama-print-app
-python3 -m http.server 8080
-```
-ثم افتح `http://localhost:8080` في المتصفح.
-
-### النشر أونلاين مجانًا (لعملاء المركز)
-يمكنك رفع مجلد `osama-print-app` مباشرة إلى **Netlify Drop** أو **GitHub Pages** أو **Vercel** وسيعمل فورًا على الموبايل مع إمكانية "إضافة إلى الشاشة الرئيسية" كتطبيق حقيقي.
-
-> **ملاحظة:** النسخة الحالية تحفظ الطلبات والإعدادات محليًا على الجهاز (`localStorage`) وتجهّز رسالة واتساب للعميل لإرسال تفاصيل الطلب والملفات للمركز. لربط استقبال الملفات تلقائيًا على سيرفر مركزي، يمكن إضافة Firebase Storage + Firestore أو Supabase في المرحلة التالية.
