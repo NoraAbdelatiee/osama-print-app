@@ -9,6 +9,9 @@
   'use strict';
 
   const STORAGE_KEY = 'osama_print_app_v1';
+  const ALL_ORDERS_KEY = 'osama_print_all_orders_v1';
+  const USER_PREFIX = 'osama_print_user_v1_';
+  const ADMIN_EMAIL = 'noraabdelatiee@gmail.com';
 
   /* ----------------------------------------------------------
      Default Editable Center Config
@@ -25,7 +28,6 @@
     priceColor: 0.65,
     priceDoubleSided: 1.0,
     pricePhotoExtra: 3.0,
-    passportPrices: { 4: 25, 8: 40, 16: 65 },
     finishingFees: { none: 0, staple: 2, spiral: 15, folder: 5 },
     instapayHandle: 'osamaprint@instapay',
     vfCashNumber: '01000000000',
@@ -33,7 +35,8 @@
     couponPercent: 10,
     pointsPerEgp: 1,
     pointsBlockSize: 1000,
-    pointsBlockValueEgp: 50
+    pointsBlockValueEgp: 50,
+    googleClientId: ''
   };
 
   /* ----------------------------------------------------------
@@ -93,7 +96,7 @@
   const FAQ_ITEMS = [
     {
       q: 'ما صيغ الملفات المتاحة للطباعة؟',
-      a: 'نقبل جميع صيغ الصور (JPG, JPEG, JFIF, PNG, WEBP, HEIC, HEIF, BMP, GIF, TIFF, AVIF, DNG) والمستندات (PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, TXT, RTF)، بما في ذلك صور جواز السفر. نوصي بصيغة PDF أو JPG/PNG لأفضل معاينة.'
+      a: 'نقبل جميع صيغ الصور (JPG, JPEG, JFIF, PNG, WEBP, HEIC, HEIF, BMP, GIF, TIFF, AVIF, DNG) والمستندات (PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, TXT, RTF). نوصي بصيغة PDF أو JPG/PNG لأفضل معاينة.'
     },
     {
       q: 'ما خيارات الطباعة المتوفرة؟',
@@ -101,7 +104,7 @@
     },
     {
       q: 'كيف يمكنني إضافة مستنداتي؟',
-      a: 'اضغط على "مستندات وصور" أو "صور جواز السفر" من الصفحة الرئيسية، ثم اختر التصوير بالكاميرا أو رفع صورة من المعرض أو مستند من جهازك.'
+      a: 'اضغط على "مستندات وصور" من الصفحة الرئيسية، ثم اختر التصوير بالكاميرا أو رفع صورة من المعرض أو مستند من جهازك.'
     },
     {
       q: 'هل يتم حفظ مستنداتي بشكل آمن؟',
@@ -144,7 +147,51 @@
     }
   }
 
+  const DEFAULT_ADDRESSES = [
+    {
+      id: 'addr-default',
+      label: 'المنزل',
+      street: 'شارع بورسعيد، بجوار السوق الرئيسي',
+      details: 'عمارة 7، الدور 3، شقة 6',
+      phone: '01012345678',
+      note: 'اتصل قبل الوصول بـ 5 دقائق'
+    }
+  ];
+
+  function loadJsonKey(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function userDataKey(email) {
+    return `${USER_PREFIX}${String(email || '').trim().toLowerCase()}`;
+  }
+
+  function isAdminUser() {
+    return Boolean(state.user && String(state.user.email || '').trim().toLowerCase() === ADMIN_EMAIL);
+  }
+
+  function decodeJwtPayload(token) {
+    try {
+      const base64Url = String(token || '').split('.')[1];
+      if (!base64Url) return null;
+      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+      const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+      const bin = atob(padded);
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    } catch {
+      return null;
+    }
+  }
+
   const saved = loadPersisted();
+  const savedUser = saved?.user?.email ? saved.user : null;
+  const savedUserBucket = savedUser ? loadJsonKey(userDataKey(savedUser.email)) : saved;
   const migratedConfig = { ...DEFAULT_CONFIG, ...(saved?.config || {}) };
   if (saved?.config && Number(saved.config.priceBw) === 2.5 && Number(saved.config.priceColor) === 6) {
     migratedConfig.priceBw = DEFAULT_CONFIG.priceBw;
@@ -153,67 +200,133 @@
 
   const state = {
     config: migratedConfig,
+    user: savedUser,
     currentView: 'home',
     previousView: 'home',
-    activeService: 'docs', // 'docs' | 'passport'
+    activeService: 'docs',
     draftFiles: [],
     activeDraftIndex: 0,
     editingCartItemId: null,
-    cart: saved?.cart || [],
-    appliedCoupon: saved?.appliedCoupon || '',
-    addresses: saved?.addresses || [
-      {
-        id: 'addr-default',
-        label: 'المنزل',
-        street: 'شارع بورسعيد، بجوار السوق الرئيسي',
-        details: 'عمارة 7، الدور 3، شقة 6',
-        phone: '01012345678',
-        note: 'اتصل قبل الوصول بـ 5 دقائق'
-      }
-    ],
-    selectedAddressId: saved?.selectedAddressId || 'addr-default',
+    cart: savedUserBucket?.cart || [],
+    appliedCoupon: savedUserBucket?.appliedCoupon || '',
+    addresses: savedUserBucket?.addresses || DEFAULT_ADDRESSES.map((a) => ({ ...a })),
+    selectedAddressId: savedUserBucket?.selectedAddressId || 'addr-default',
     paymentMethod: 'cod',
     codChange: 'المبلغ بالضبط',
-    orders: saved?.orders || [],
-    bonusPoints: Number.isFinite(Number(saved?.bonusPoints))
-      ? Math.max(0, Math.round(Number(saved.bonusPoints)))
+    orders: savedUserBucket?.orders || [],
+    allOrders: loadJsonKey(ALL_ORDERS_KEY) || saved?.orders || [],
+    bonusPoints: Number.isFinite(Number(savedUserBucket?.bonusPoints))
+      ? Math.max(0, Math.round(Number(savedUserBucket.bonusPoints)))
       : 0,
-    bonusHistory: (saved?.bonusHistory || []).filter((h) => typeof h?.points === 'number'),
+    bonusHistory: (savedUserBucket?.bonusHistory || []).filter((h) => typeof h?.points === 'number'),
     useBonus: false,
     activeOrderId: null,
     adminTab: 'orders',
     uploadCancelled: false
   };
 
+  function buildLeanCart() {
+    return state.cart.map((item) => {
+      if (
+        item.type === 'print' &&
+        item.previewUrl &&
+        (item.previewUrl.length > 180000 || item.previewUrl.startsWith('blob:'))
+      ) {
+        return { ...item, previewUrl: '' };
+      }
+      return item;
+    });
+  }
+
   function persist() {
     try {
-      // Avoid storing huge base64 images or temporary blob URLs inside localStorage
-      const leanCart = state.cart.map((item) => {
-        if (
-          item.type === 'print' &&
-          item.previewUrl &&
-          (item.previewUrl.length > 180000 || item.previewUrl.startsWith('blob:'))
-        ) {
-          return { ...item, previewUrl: '' };
-        }
-        return item;
-      });
+      const leanCart = buildLeanCart();
+      const userPayload = {
+        cart: leanCart,
+        appliedCoupon: state.appliedCoupon,
+        addresses: state.addresses,
+        selectedAddressId: state.selectedAddressId,
+        orders: state.orders.slice(0, 40),
+        bonusPoints: Math.max(0, Math.round(Number(state.bonusPoints || 0))),
+        bonusHistory: (state.bonusHistory || []).slice(0, 40)
+      };
+
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
           config: state.config,
-          cart: leanCart,
-          appliedCoupon: state.appliedCoupon,
-          addresses: state.addresses,
-          selectedAddressId: state.selectedAddressId,
-          orders: state.orders.slice(0, 30),
-          bonusPoints: Math.max(0, Math.round(Number(state.bonusPoints || 0))),
-          bonusHistory: (state.bonusHistory || []).slice(0, 40)
+          user: state.user,
+          ...(state.user ? {} : userPayload)
         })
       );
+
+      if (state.user?.email) {
+        localStorage.setItem(userDataKey(state.user.email), JSON.stringify(userPayload));
+      }
+
+      localStorage.setItem(ALL_ORDERS_KEY, JSON.stringify((state.allOrders || []).slice(0, 100)));
     } catch {
       // Silently ignore quota errors
     }
+  }
+
+  function applyUserBucket(bucket, carryGuestCart = null) {
+    state.cart = carryGuestCart && carryGuestCart.length > 0 ? carryGuestCart : bucket?.cart || [];
+    state.appliedCoupon = bucket?.appliedCoupon || '';
+    state.addresses = bucket?.addresses || DEFAULT_ADDRESSES.map((a) => ({ ...a }));
+    state.selectedAddressId = bucket?.selectedAddressId || state.addresses[0]?.id || 'addr-default';
+    state.orders = bucket?.orders || [];
+    state.bonusPoints = Number.isFinite(Number(bucket?.bonusPoints))
+      ? Math.max(0, Math.round(Number(bucket.bonusPoints)))
+      : 0;
+    state.bonusHistory = (bucket?.bonusHistory || []).filter((h) => typeof h?.points === 'number');
+    state.useBonus = false;
+  }
+
+  function signInUser(profile) {
+    const email = String(profile?.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      showToast('من فضلك أدخل إيميل Google صحيح');
+      return false;
+    }
+    const guestCart = !state.user && state.cart.length > 0 ? [...state.cart] : null;
+    state.user = {
+      email,
+      name: String(profile.name || email.split('@')[0]).trim(),
+      picture: String(profile.picture || ''),
+      provider: profile.provider || 'demo'
+    };
+    const bucket = loadJsonKey(userDataKey(email));
+    applyUserBucket(bucket, bucket?.cart?.length ? null : guestCart);
+    persist();
+    renderAuthUI();
+    renderHome();
+    if (state.currentView === 'admin') renderAdmin();
+    if (state.currentView === 'orders') renderOrders();
+    if (state.currentView === 'cart') renderCart();
+    if (state.currentView === 'payment') renderPayment();
+    showToast(
+      isAdminUser()
+        ? `أهلاً ${state.user.name} — تم تفعيل صلاحية صاحب المركز!`
+        : `تم تسجيل الدخول باسم ${state.user.name}`
+    );
+    return true;
+  }
+
+  function signOutUser() {
+    if (window.google?.accounts?.id?.disableAutoSelect) {
+      try { window.google.accounts.id.disableAutoSelect(); } catch {}
+    }
+    persist();
+    state.user = null;
+    const guest = loadJsonKey(STORAGE_KEY) || {};
+    applyUserBucket(guest);
+    persist();
+    renderAuthUI();
+    if (state.currentView === 'admin') showView('home');
+    else renderHome();
+    closeSheet('sheet-auth');
+    showToast('تم تسجيل الخروج بنجاح');
   }
 
   /* ----------------------------------------------------------
@@ -276,6 +389,7 @@
     if (el) el.classList.add('is-open');
     if (id === 'sheet-address') renderAddresses();
     if (id === 'sheet-bonus') renderBonusWallet();
+    if (id === 'sheet-auth') renderAuthSheet();
   }
 
   function closeSheet(id) {
@@ -299,12 +413,6 @@
 
   function calcPrintItemPrice(item) {
     const cfg = state.config;
-    if (item.service === 'passport') {
-      const packPrice = Number(cfg.passportPrices?.[item.passportPack] ?? 25);
-      const unit = packPrice;
-      const total = Math.round(unit * item.copies * 100) / 100;
-      return { unit, total, savings: 0 };
-    }
     const baseSingle = item.colorMode === 'color' ? Number(cfg.priceColor) : Number(cfg.priceBw);
     const paperExtra = item.paperQuality === 'photo' ? Number(cfg.pricePhotoExtra) : 0;
     const singleSheetRate = baseSingle + paperExtra;
@@ -410,20 +518,170 @@
   /* ----------------------------------------------------------
      HOME VIEW
      ---------------------------------------------------------- */
+  function renderAuthUI() {
+    const owner = isAdminUser();
+    const adminBtn = $('#btn-open-admin');
+    const adminFooterBtn = $('#btn-footer-admin');
+    if (adminBtn) adminBtn.hidden = !owner;
+    if (adminFooterBtn) adminFooterBtn.hidden = !owner;
+
+    const chipAvatar = $('#auth-chip-avatar');
+    const chipLabel = $('#auth-chip-label');
+    if (!chipAvatar || !chipLabel) return;
+
+    if (state.user) {
+      const initial = escapeHtml((state.user.name || state.user.email || 'U').trim().charAt(0).toUpperCase());
+      chipAvatar.innerHTML = state.user.picture
+        ? `<img src="${escapeHtml(state.user.picture)}" alt="${escapeHtml(state.user.name)}" />`
+        : initial;
+      chipLabel.textContent = (state.user.name || state.user.email).split(' ')[0];
+    } else {
+      chipAvatar.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5A9.5 9.5 0 0 0 2.5 12 9.5 9.5 0 0 0 12 21.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.1-1.6H12Z"/></svg>`;
+      chipLabel.textContent = 'دخول';
+    }
+  }
+
+  function renderAuthSheet() {
+    const container = $('#auth-sheet-content');
+    if (!container) return;
+
+    if (state.user) {
+      const owner = isAdminUser();
+      const initial = escapeHtml((state.user.name || state.user.email).trim().charAt(0).toUpperCase());
+      container.innerHTML = `
+        <div class="auth-profile-card">
+          <div class="auth-profile-avatar">${
+            state.user.picture
+              ? `<img src="${escapeHtml(state.user.picture)}" alt="${escapeHtml(state.user.name)}" />`
+              : initial
+          }</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:15px;font-weight:900;color:var(--text-main);">${escapeHtml(state.user.name)}</div>
+            <div style="font-size:12px;font-weight:600;color:var(--text-muted);direction:ltr;text-align:right;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(state.user.email)}</div>
+            ${owner ? `<span class="owner-badge">صاحب المركز (صلاحية الإدارة)</span>` : `<span style="display:inline-block;margin-top:3px;font-size:11px;font-weight:700;color:var(--green);">حساب عميل مسجّل</span>`}
+          </div>
+        </div>
+
+        <div class="panel-card" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:13px;font-weight:700;color:var(--text-secondary);">رصيد نقاطك الحالي</span>
+          <strong style="font-size:14px;color:var(--brand-red);">${state.bonusPoints} نقطة (${fmt(pointsToEgp(state.bonusPoints))})</strong>
+        </div>
+
+        ${
+          owner
+            ? `<button id="btn-auth-go-admin" type="button" class="btn-primary is-full" style="margin-bottom:8px;">فتح لوحة إدارة المركز</button>`
+            : ''
+        }
+        <button id="btn-auth-go-orders" type="button" class="btn-secondary" style="width:100%;margin-bottom:8px;">عرض طلباتي السابقة (${state.orders.length})</button>
+        <button id="btn-auth-logout" type="button" class="btn-secondary" style="width:100%;color:#dc2626;border-color:#fecaca;background:#fef2f2;">تسجيل الخروج</button>
+      `;
+
+      $('#btn-auth-go-admin')?.addEventListener('click', () => {
+        closeSheet('sheet-auth');
+        showView('admin');
+      });
+      $('#btn-auth-go-orders')?.addEventListener('click', () => {
+        closeSheet('sheet-auth');
+        showView('orders');
+      });
+      $('#btn-auth-logout')?.addEventListener('click', signOutUser);
+      return;
+    }
+
+    const clientId = String(state.config.googleClientId || '').trim();
+    container.innerHTML = `
+      <div class="panel-card" style="display:flex;flex-direction:column;gap:10px;">
+        <div id="gis-btn-wrap" class="google-btn-wrap" ${clientId ? '' : 'hidden'}></div>
+
+        <div id="google-setup-note" style="font-size:11.8px;line-height:1.6;color:var(--text-secondary);background:var(--sky-tint);padding:10px 12px;border-radius:12px;border:1px solid #cce7f7;" ${clientId ? 'hidden' : ''}>
+          <strong>تسجيل الدخول بحساب Google:</strong>
+          لتفعيل زر Google الرسمي، أضف <strong>Google OAuth Client ID</strong> من داخل إعدادات المركز بعد الدخول بحساب صاحب المركز. وحتى ذلك الحين يمكنك التجربة فوراً بالأسفل:
+        </div>
+
+        <form id="form-google-demo" style="display:flex;flex-direction:column;gap:9px;">
+          <div class="field-group">
+            <label class="field-label" for="input-auth-email">البريد الإلكتروني (Google / Gmail)</label>
+            <input id="input-auth-email" type="email" class="text-input" style="direction:ltr;" placeholder="name@gmail.com" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="input-auth-name">الاسم (اختياري)</label>
+            <input id="input-auth-name" type="text" class="text-input" placeholder="مثال: سارة أحمد" />
+          </div>
+          <button type="submit" class="google-signin-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5A9.5 9.5 0 0 0 2.5 12 9.5 9.5 0 0 0 12 21.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.1-1.6H12Z"/>
+            </svg>
+            <span>المتابعة بحساب Google</span>
+          </button>
+        </form>
+
+        <p style="margin:2px 0 0;font-size:11px;color:var(--text-muted);text-align:center;font-weight:600;">
+          لوحة إدارة المركز تظهر فقط عند الدخول بإيميل صاحب المركز المعتمد.
+        </p>
+      </div>
+    `;
+
+    $('#form-google-demo')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const email = $('#input-auth-email').value.trim();
+      const name = $('#input-auth-name').value.trim();
+      if (signInUser({ email, name, provider: 'demo' })) {
+        closeSheet('sheet-auth');
+      }
+    });
+
+    if (clientId && window.google?.accounts?.id) {
+      try {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: (resp) => {
+            const payload = decodeJwtPayload(resp?.credential);
+            if (payload?.email) {
+              signInUser({
+                email: payload.email,
+                name: payload.name || payload.given_name || payload.email.split('@')[0],
+                picture: payload.picture || '',
+                provider: 'google'
+              });
+              closeSheet('sheet-auth');
+            } else {
+              showToast('تعذّر قراءة بيانات حساب Google');
+            }
+          }
+        });
+        const target = $('#gis-btn-wrap');
+        if (target) {
+          target.innerHTML = '';
+          window.google.accounts.id.renderButton(target, {
+            theme: 'outline',
+            size: 'large',
+            width: 320,
+            text: 'continue_with',
+            locale: 'ar'
+          });
+        }
+      } catch {
+        // Fallback form remains visible
+      }
+    }
+  }
+
   function renderHome() {
     const cfg = state.config;
     const pts = Math.max(0, Math.round(Number(state.bonusPoints || 0)));
     const blockSize = Math.max(1, Number(cfg.pointsBlockSize || 1000));
     const blockVal = Number(cfg.pointsBlockValueEgp ?? 50);
 
-    $('#hero-brand-name').textContent = cfg.brandName;
+    const heroName = $('#hero-brand-name');
+    if (heroName) heroName.textContent = cfg.fullName;
     $('#hero-eta-text').textContent = cfg.etaText;
     $('#trust-heading-text').textContent = `التزام ${cfg.brandName} للطباعة`;
     $('#footer-brand-line').textContent = cfg.fullName;
-    $('#home-docs-price').textContent = `ابتداءً من ${cfg.priceBw.toFixed(2)} ج.م./صفحة`;
-    $('#home-passport-price').textContent = `ابتداءً من ${cfg.passportPrices[4]} ج.م./مجموعة`;
+    $('#home-docs-price').textContent = `ابتداءً من ${cfg.priceBw.toFixed(2)} ج.م./صفحة • وجهين ${Number(cfg.priceDoubleSided ?? 1).toFixed(2)} ج.م.`;
     $('#home-bonus-sub').textContent = `كل ${blockSize} ج.م. = ${blockSize} نقطة • الـ ${blockSize} نقطة بـ ${blockVal} ج.م.`;
     $('#home-bonus-balance').textContent = `${pts} نقطة`;
+
+    renderAuthUI();
 
     // Orders count dot
     const activeCount = state.orders.length;
@@ -604,17 +862,14 @@
       isImage,
       size,
       previewUrl: previewUrl || '',
-      service: state.activeService,
+      service: 'docs',
       pages: pages || 1,
       copies: 1,
-      colorMode: state.activeService === 'passport' ? 'color' : isImage ? 'color' : 'bw',
+      colorMode: isImage ? 'color' : 'bw',
       sides: 'single',
       orientation: 'portrait',
-      paperQuality: isImage && state.activeService === 'docs' ? 'photo' : 'standard',
+      paperQuality: isImage ? 'photo' : 'standard',
       finishing: 'none',
-      passportPack: 4,
-      passportBg: 'white',
-      passportFinish: 'matte',
       note: ''
     };
   }
@@ -760,8 +1015,7 @@
     const fillBar = $('#upload-fill-bar');
     const caption = $('#upload-file-caption');
 
-    const isPassport = state.activeService === 'passport';
-    caption.textContent = isPassport ? 'صورة-جواز-سفر-تجريبية.jpg' : 'ملخص-محاضرة-أسامة.pdf';
+    caption.textContent = 'ملخص-محاضرة-أسامة.pdf';
 
     for (let p = 0; p <= 100; p += 20) {
       if (state.uploadCancelled) return;
@@ -770,27 +1024,15 @@
       await new Promise((r) => setTimeout(r, 110));
     }
 
-    if (isPassport) {
-      const demoDraft = makeDraftFromFile({
-        name: 'صورة-جواز-سفر.jpg',
-        mime: 'image/jpeg',
-        size: 320000,
-        previewUrl: 'assets/passport-card.webp',
-        pages: 1
-      });
-      demoDraft.service = 'passport';
-      state.draftFiles = [demoDraft];
-    } else {
-      const demoDraft = makeDraftFromFile({
-        name: 'مستند-تجريبي-A4.pdf',
-        mime: 'application/pdf',
-        size: 540000,
-        previewUrl: '',
-        pages: 3
-      });
-      demoDraft.service = 'docs';
-      state.draftFiles = [demoDraft];
-    }
+    const demoDraft = makeDraftFromFile({
+      name: 'مستند-تجريبي-A4.pdf',
+      mime: 'application/pdf',
+      size: 540000,
+      previewUrl: '',
+      pages: 3
+    });
+    demoDraft.service = 'docs';
+    state.draftFiles = [demoDraft];
     state.activeDraftIndex = 0;
     showView('details');
   }
@@ -806,14 +1048,12 @@
     }
 
     const cfg = state.config;
-    const isPassport = draft.service === 'passport';
 
-    $('#details-header-title').textContent = isPassport ? 'تفاصيل صور جواز السفر' : 'تفاصيل الطباعة';
+    $('#details-header-title').textContent = 'تفاصيل الطباعة';
     $('#btn-details-add-more').style.display = state.editingCartItemId ? 'none' : 'inline-flex';
-    $('#doc-pages-adjust-row').style.display = isPassport ? 'none' : 'flex';
-    $('#docs-options-block').style.display = isPassport ? 'none' : 'flex';
-    $('#passport-options-block').style.display = isPassport ? 'flex' : 'none';
-    $('#copies-label').textContent = isPassport ? 'عدد المجموعات' : 'عدد النسخ';
+    $('#doc-pages-adjust-row').style.display = 'flex';
+    $('#docs-options-block').style.display = 'flex';
+    $('#copies-label').textContent = 'عدد النسخ';
     $('#btn-add-to-cart').textContent = state.editingCartItemId ? 'حفظ التعديلات' : 'أضف للسلة';
 
     // Price Labels
@@ -822,9 +1062,6 @@
     const dblLbl = $('#price-lbl-double');
     if (dblLbl) dblLbl.textContent = `${Number(cfg.priceDoubleSided ?? 1).toFixed(2)} ج.م.`;
     $('#price-lbl-photo').textContent = `+${cfg.pricePhotoExtra.toFixed(2)} ج.م./صفحة`;
-    $('#price-lbl-p4').textContent = `${cfg.passportPrices[4]} ج.م.`;
-    $('#price-lbl-p8').textContent = `${cfg.passportPrices[8]} ج.م.`;
-    $('#price-lbl-p16').textContent = `${cfg.passportPrices[16]} ج.م.`;
 
     // Finishing chips labels
     const finLabels = {
@@ -841,10 +1078,10 @@
 
     // Preview Card
     const card = $('#preview-card');
-    card.classList.toggle('is-landscape', !isPassport && draft.orientation === 'landscape');
+    card.classList.toggle('is-landscape', draft.orientation === 'landscape');
 
     const media = $('#preview-media-area');
-    media.classList.toggle('is-bw', !isPassport && draft.colorMode === 'bw');
+    media.classList.toggle('is-bw', draft.colorMode === 'bw');
 
     const makeAttachedFallbackHtml = (label = 'مرفق جاهز للطباعة') => `
       <div class="mock-doc-sheet">
@@ -856,33 +1093,7 @@
         <p style="margin:0;font-size:10px;font-weight:700;color:var(--text-muted);text-align:center;">${escapeHtml(label)}</p>
       </div>`;
 
-    if (isPassport) {
-      if (draft.previewUrl) {
-        const tileCount = draft.passportPack === 16 ? 8 : draft.passportPack;
-        const bgClass = draft.passportBg === 'blue' ? 'bg-blue' : draft.passportBg === 'white' ? 'bg-white' : '';
-        media.innerHTML = `
-          <div class="passport-grid-preview ${tileCount > 4 ? 'is-dense' : ''}">
-            ${Array.from({ length: tileCount })
-              .map(
-                () => `<div class="passport-tile ${bgClass}"><img src="${escapeHtml(draft.previewUrl)}" alt="صورة جواز" /></div>`
-              )
-              .join('')}
-          </div>`;
-        const firstImg = media.querySelector('img');
-        if (firstImg) {
-          firstImg.addEventListener(
-            'error',
-            () => {
-              media.innerHTML = makeAttachedFallbackHtml('صورة جواز السفر مرفقة وجاهزة للطباعة');
-            },
-            { once: true }
-          );
-        }
-      } else {
-        media.innerHTML = makeAttachedFallbackHtml('ملف جواز السفر مرفق وجاهز للطباعة');
-      }
-      $('#preview-pill-caption').textContent = `${draft.name} • مجموعة ${draft.passportPack} صور`;
-    } else if (draft.previewUrl) {
+    if (draft.previewUrl) {
       media.innerHTML = `<img src="${escapeHtml(draft.previewUrl)}" alt="${escapeHtml(draft.name)}" class="preview-uploaded-img" />`;
       const imgEl = media.querySelector('img');
       if (imgEl) {
@@ -944,9 +1155,7 @@
     // Copies & pages
     $('#copies-val').textContent = String(draft.copies);
     $('#input-doc-pages').value = String(draft.pages);
-    $('#copies-sublabel').textContent = isPassport
-      ? `${draft.passportPack} صور × ${draft.copies} مجموعة`
-      : `صفحة ${draft.pages} × ${draft.copies}`;
+    $('#copies-sublabel').textContent = `صفحة ${draft.pages} × ${draft.copies}`;
     $('#input-print-note').value = draft.note || '';
 
     // Highlight selected option cards
@@ -962,7 +1171,7 @@
       (acc, f) => {
         const res = calcPrintItemPrice(f);
         acc.price += res.total;
-        acc.pages += f.service === 'passport' ? f.passportPack * f.copies : f.pages * f.copies;
+        acc.pages += f.pages * f.copies;
         return acc;
       },
       { price: 0, pages: 0 }
@@ -971,9 +1180,7 @@
     $('#details-total-price').textContent = fmt(totals.price);
     const countLabel =
       state.draftFiles.length === 1
-        ? isPassport
-          ? `1 مجموعة، ${totals.pages} صورة`
-          : `1 مستند، ${totals.pages} صفحة`
+        ? `1 مستند، ${totals.pages} صفحة`
         : `${state.draftFiles.length} ملفات، ${totals.pages} صفحة`;
     $('#details-total-sub').textContent = countLabel;
   }
@@ -1008,11 +1215,6 @@
      VIEW 4: CART & UPSELL
      ---------------------------------------------------------- */
   function describePrintOptions(item) {
-    if (item.service === 'passport') {
-      const bg = item.passportBg === 'blue' ? 'خلفية زرقاء' : item.passportBg === 'white' ? 'خلفية بيضاء' : 'خلفية أصلية';
-      const fin = item.passportFinish === 'glossy' ? 'لامع' : 'مطفي';
-      return `${item.passportPack} صور، ${bg}، ${fin}`;
-    }
     const parts = [
       item.colorMode === 'color' ? 'ملوّن' : 'أبيض وأسود',
       item.sides === 'double' ? 'وجهين' : 'وجه واحد',
@@ -1076,7 +1278,7 @@
                 <div class="cart-thumb">${thumb}</div>
                 <div class="cart-item-info">
                   <p class="cart-item-name">${escapeHtml(item.name)}</p>
-                  <p class="cart-item-meta">${item.service === 'passport' ? 'صور جواز السفر' : `${item.pages} صفحة`}</p>
+                  <p class="cart-item-meta">${item.pages} صفحة</p>
                   <p class="cart-item-meta">${escapeHtml(describePrintOptions(item))}</p>
                   <button type="button" class="cart-edit-btn" data-edit-item="${item.id}">تعديل</button>
                 </div>
@@ -1341,6 +1543,8 @@
     const order = {
       id: uid('ord'),
       code: orderNum,
+      customerEmail: state.user?.email || 'زائر',
+      customerName: state.user?.name || 'عميل زائر',
       createdAt: nowLabel,
       statusIndex: 0,
       paymentLabel: payLabels[state.paymentMethod] || 'نقداً عند الاستلام',
@@ -1353,6 +1557,8 @@
     };
 
     state.orders.unshift(order);
+    state.allOrders = state.allOrders || [];
+    state.allOrders.unshift(order);
     state.activeOrderId = order.id;
     state.cart = [];
     state.appliedCoupon = '';
@@ -1377,11 +1583,7 @@
     order.items.forEach((item, i) => {
       if (item.type === 'print') {
         lines.push(
-          `${i + 1}) ${item.name} — ${describePrintOptions(item)} (${
-            item.service === 'passport'
-              ? `${item.copies} مجموعة`
-              : `${item.copies} نسخة × ${item.pages} صفحة`
-          })`
+          `${i + 1}) ${item.name} — ${describePrintOptions(item)} (${item.copies} نسخة × ${item.pages} صفحة)`
         );
         if (item.note) lines.push(`   ملاحظة: ${item.note}`);
       } else {
@@ -1560,17 +1762,44 @@
      VIEW 8: ADMIN PANEL
      ---------------------------------------------------------- */
   function renderAdmin() {
+    const tabsBar = $('#view-admin .admin-tabs');
+    const ordersTab = $('#admin-tab-orders');
+    const settingsTab = $('#admin-tab-settings');
+
+    if (!isAdminUser()) {
+      if (tabsBar) tabsBar.hidden = true;
+      settingsTab.hidden = true;
+      ordersTab.hidden = false;
+      ordersTab.innerHTML = `
+        <div class="panel-card admin-lock-card">
+          <div class="admin-lock-icon">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="11" width="16" height="10" rx="2"/>
+              <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+            </svg>
+          </div>
+          <h3 style="margin:0;font-size:16px;font-weight:900;color:var(--text-main);">لوحة الإدارة مقفولة</h3>
+          <p style="margin:0;font-size:12.5px;color:var(--text-secondary);line-height:1.6;">
+            هذه الصفحة مخصصة فقط لصاحب المركز (<span dir="ltr" style="font-weight:800;">${ADMIN_EMAIL}</span>).
+          </p>
+          <button id="btn-admin-unlock-login" type="button" class="btn-primary">تسجيل الدخول بحساب Google</button>
+        </div>`;
+      $('#btn-admin-unlock-login')?.addEventListener('click', () => openSheet('sheet-auth'));
+      return;
+    }
+
+    if (tabsBar) tabsBar.hidden = false;
     $$('.admin-tab').forEach((t) => t.classList.toggle('is-active', t.dataset.adminTab === state.adminTab));
-    $('#admin-tab-orders').hidden = state.adminTab !== 'orders';
-    $('#admin-tab-settings').hidden = state.adminTab !== 'settings';
+    ordersTab.hidden = state.adminTab !== 'orders';
+    settingsTab.hidden = state.adminTab !== 'settings';
 
     if (state.adminTab === 'orders') {
-      const box = $('#admin-tab-orders');
-      if (state.orders.length === 0) {
-        box.innerHTML = `<div class="panel-card empty-cart-box"><p>لا توجد طلبات واردة بعد — نفّذ طلبًا تجريبيًا ليظهر هنا فورًا.</p></div>`;
+      const allList = state.allOrders || state.orders || [];
+      if (allList.length === 0) {
+        ordersTab.innerHTML = `<div class="panel-card empty-cart-box"><p>لا توجد طلبات واردة بعد — أي طلب من أي عميل سيظهر هنا فورًا.</p></div>`;
         return;
       }
-      box.innerHTML = state.orders
+      ordersTab.innerHTML = allList
         .map((order) => {
           const st = STATUS_META[order.statusIndex] || STATUS_META[0];
           return `
@@ -1578,6 +1807,9 @@
               <div class="order-card-head">
                 <strong style="direction:ltr;">${escapeHtml(order.code)}</strong>
                 <span class="order-status-badge ${st.cls}">${st.label}</span>
+              </div>
+              <div style="font-size:11.5px; color:#1d4ed8; font-weight:700;">
+                العميل: ${escapeHtml(order.customerName || 'زائر')} • <span dir="ltr">${escapeHtml(order.customerEmail || '-')}</span>
               </div>
               <div style="font-size:12px; color:var(--text-secondary);">
                 ${escapeHtml(order.address.label)}: ${escapeHtml(order.address.street)} — ${escapeHtml(order.address.phone)}
@@ -1595,22 +1827,36 @@
         })
         .join('');
 
-      box.querySelectorAll('[data-set-order-status]').forEach((btn) => {
+      ordersTab.querySelectorAll('[data-set-order-status]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const ord = state.orders.find((o) => o.id === btn.dataset.setOrderStatus);
-          if (!ord) return;
-          ord.statusIndex = Number(btn.dataset.statusIdx);
+          const oid = btn.dataset.setOrderStatus;
+          const nextIdx = Number(btn.dataset.statusIdx);
+          const ordAll = (state.allOrders || []).find((o) => o.id === oid);
+          const ordMine = (state.orders || []).find((o) => o.id === oid);
+          if (ordAll) ordAll.statusIndex = nextIdx;
+          if (ordMine) ordMine.statusIndex = nextIdx;
+          // Also sync into the customer's own localStorage bucket if stored
+          if (ordAll?.customerEmail && ordAll.customerEmail.includes('@')) {
+            const bk = loadJsonKey(userDataKey(ordAll.customerEmail));
+            if (bk?.orders) {
+              const target = bk.orders.find((o) => o.id === oid);
+              if (target) {
+                target.statusIndex = nextIdx;
+                try { localStorage.setItem(userDataKey(ordAll.customerEmail), JSON.stringify(bk)); } catch {}
+              }
+            }
+          }
           persist();
           renderAdmin();
-          showToast(`تم تحديث حالة الطلب ${ord.code}`);
+          showToast(`تم تحديث حالة الطلب ${(ordAll || ordMine)?.code || ''}`);
         });
       });
     } else {
       const c = state.config;
-      $('#admin-tab-settings').innerHTML = `
+      settingsTab.innerHTML = `
         <form id="form-admin-settings" class="panel-card" style="display:flex; flex-direction:column; gap:12px;">
           <div class="field-group">
-            <label class="field-label">اسم المركز المختصر (يظهر في البانر)</label>
+            <label class="field-label">اسم المركز المختصر</label>
             <input name="brandName" class="text-input" value="${escapeHtml(c.brandName)}" required />
           </div>
           <div class="field-group">
@@ -1660,6 +1906,10 @@
               <label class="field-label">رقم فودافون كاش</label>
               <input name="vfCashNumber" class="text-input" value="${escapeHtml(c.vfCashNumber)}" style="direction:ltr;" />
             </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label">Google OAuth Client ID (لتفعيل تسجيل الدخول الرسمي)</label>
+            <input name="googleClientId" class="text-input" value="${escapeHtml(c.googleClientId || '')}" style="direction:ltr;" placeholder="xxxx.apps.googleusercontent.com" />
           </div>
           <div style="border-top:1px dashed var(--border); padding-top:10px; margin-top:2px;">
             <strong style="font-size:13px; color:#b45309; display:block; margin-bottom:8px;">إعدادات نظام النقاط والبونص</strong>
@@ -1720,6 +1970,7 @@
           couponCode: String(fd.get('couponCode')).trim().toUpperCase(),
           instapayHandle: String(fd.get('instapayHandle')).trim(),
           vfCashNumber: String(fd.get('vfCashNumber')).trim(),
+          googleClientId: String(fd.get('googleClientId')).trim(),
           pointsPerEgp: Math.max(0, Number(fd.get('pointsPerEgp')) || 0),
           pointsBlockSize: Math.max(1, Number(fd.get('pointsBlockSize')) || 1000),
           pointsBlockValueEgp: Math.max(0, Number(fd.get('pointsBlockValueEgp')) || 0)
@@ -1750,11 +2001,7 @@
       appendMode = false;
       openSheet('sheet-upload');
     });
-    $('#card-service-passport').addEventListener('click', () => {
-      state.activeService = 'passport';
-      appendMode = false;
-      openSheet('sheet-upload');
-    });
+
 
     // Home header & search
     $('#btn-toggle-search').addEventListener('click', () => {
@@ -1764,11 +2011,18 @@
     });
     $('#input-faq-search').addEventListener('input', (e) => renderFaq(e.target.value));
 
+    $('#btn-open-auth')?.addEventListener('click', () => openSheet('sheet-auth'));
     $('#btn-open-orders').addEventListener('click', () => showView('orders'));
     $('#btn-open-bonus-sheet').addEventListener('click', () => openSheet('sheet-bonus'));
     $('#btn-footer-orders').addEventListener('click', () => showView('orders'));
-    $('#btn-open-admin').addEventListener('click', () => showView('admin'));
-    $('#btn-footer-admin').addEventListener('click', () => showView('admin'));
+    $('#btn-open-admin').addEventListener('click', () => {
+      if (!isAdminUser()) { openSheet('sheet-auth'); showToast('لوحة الإدارة مخصصة لصاحب المركز فقط'); return; }
+      showView('admin');
+    });
+    $('#btn-footer-admin').addEventListener('click', () => {
+      if (!isAdminUser()) { openSheet('sheet-auth'); showToast('لوحة الإدارة مخصصة لصاحب المركز فقط'); return; }
+      showView('admin');
+    });
     $('#btn-footer-whatsapp').addEventListener('click', () => {
       const phone = String(state.config.whatsapp || '').replace(/[^\d]/g, '');
       window.open(`https://wa.me/${phone}?text=${encodeURIComponent(`السلام عليكم، أستفسر عن خدمات الطباعة والتوصيل في ${state.config.brandName}.`)}`, '_blank', 'noopener');
@@ -1894,7 +2148,7 @@
         const d = state.draftFiles[state.activeDraftIndex];
         if (!d) return;
         const opt = btn.dataset.opt;
-        const val = opt === 'passportPack' ? Number(btn.dataset.val) : btn.dataset.val;
+        const val = btn.dataset.val;
         d[opt] = val;
         renderDetails();
       });

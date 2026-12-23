@@ -1,13 +1,11 @@
-const CACHE_NAME = 'osama-print-v9';
+const CACHE_NAME = 'osama-print-v10';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.json',
-  './assets/hero-printer.webp',
   './assets/docs-card.webp',
-  './assets/passport-card.webp',
   './assets/osama-logo.webp',
   './assets/icon-192.png',
   './assets/icon-512.png'
