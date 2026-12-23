@@ -32,7 +32,6 @@
     finishingFees: { none: 0, staple: 2, spiral: 15, folder: 5 },
     instapayPhone: '01286111015',
     instapayHandle: 'pay33@instapay',
-    vfCashNumber: '01061080300',
     couponCode: 'OSAMA10',
     couponPercent: 10,
     pointsPerEgp: 1,
@@ -1599,13 +1598,12 @@
     const instaPhoneEl = $('#pay-instapay-phone');
     if (instaPhoneEl) instaPhoneEl.textContent = cfg.instapayPhone || '01286111015';
     $('#pay-instapay-handle').textContent = cfg.instapayHandle;
-    $('#pay-vfcash-number').textContent = cfg.vfCashNumber;
 
+    if (state.paymentMethod === 'vfcash') state.paymentMethod = 'cod';
     $$('#view-payment [data-pay]').forEach((row) => {
       row.classList.toggle('is-selected', row.dataset.pay === state.paymentMethod);
     });
     $('#extra-instapay').hidden = state.paymentMethod !== 'instapay';
-    $('#extra-vfcash').hidden = state.paymentMethod !== 'vfcash';
     $('#extra-cod').hidden = state.paymentMethod !== 'cod';
 
     const totals = calcCartTotals();
@@ -1654,7 +1652,6 @@
     const payLabels = {
       cod: `نقداً عند الاستلام (${state.codChange})`,
       instapay: `تحويل InstaPay${$('#input-instapay-ref').value ? ` - ${$('#input-instapay-ref').value.trim()}` : ''}`,
-      vfcash: `فودافون كاش${$('#input-vfcash-ref').value ? ` - ${$('#input-vfcash-ref').value.trim()}` : ''}`,
       card: 'بطاقة ميزة / ائتمان (تجريبي)'
     };
 
@@ -2082,10 +2079,6 @@
             </div>
           </div>
           <div class="field-group">
-            <label class="field-label">رقم فودافون كاش</label>
-            <input name="vfCashNumber" class="text-input" value="${escapeHtml(c.vfCashNumber)}" style="direction:ltr;" />
-          </div>
-          <div class="field-group">
             <label class="field-label">Google OAuth Client ID (لتفعيل تسجيل الدخول الرسمي)</label>
             <input name="googleClientId" class="text-input" value="${escapeHtml(c.googleClientId || '')}" style="direction:ltr;" placeholder="xxxx.apps.googleusercontent.com" />
           </div>
@@ -2149,7 +2142,6 @@
           couponCode: String(fd.get('couponCode')).trim().toUpperCase(),
           instapayPhone: String(fd.get('instapayPhone')).trim(),
           instapayHandle: String(fd.get('instapayHandle')).trim(),
-          vfCashNumber: String(fd.get('vfCashNumber')).trim(),
           googleClientId: String(fd.get('googleClientId')).trim(),
           pointsPerEgp: Math.max(0, Number(fd.get('pointsPerEgp')) || 0),
           pointsBlockSize: Math.max(1, Number(fd.get('pointsBlockSize')) || 1000),

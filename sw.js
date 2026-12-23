@@ -1,4 +1,4 @@
-const CACHE_NAME = 'osama-print-v12';
+const CACHE_NAME = 'osama-print-v13';
 const ASSETS = [
   './',
   './index.html',

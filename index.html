@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body>
   <div class="app-stage">
@@ -613,9 +613,9 @@
         </header>
 
         <div class="payment-scroll">
-          <!-- Egyptian Instant Wallets -->
+          <!-- InstaPay Transfer -->
           <div class="panel-card">
-            <h3 class="panel-title" style="margin-bottom:8px; font-size:14.5px;">المحافظ الإلكترونية وإنستاباي</h3>
+            <h3 class="panel-title" style="margin-bottom:8px; font-size:14.5px;">الدفع الفوري عبر إنستاباي</h3>
 
             <button type="button" class="pay-option-row" data-pay="instapay">
               <div class="pay-option-right">
@@ -640,26 +640,6 @@
               <input id="input-instapay-ref" type="text" class="text-input" placeholder="رقم مرجعي أو اسم الحساب المحوّل منه (اختياري)" />
             </div>
 
-            <div class="pay-divider"></div>
-
-            <button type="button" class="pay-option-row" data-pay="vfcash">
-              <div class="pay-option-right">
-                <span class="pay-icon-box pay-icon-vfcash">VF Cash</span>
-                <div class="pay-option-info">
-                  <p class="pay-option-title">فودافون كاش / محفظة إلكترونية</p>
-                  <p class="pay-option-sub">تحويل فوري على رقم المركز</p>
-                </div>
-              </div>
-              <span class="radio-dot"></span>
-            </button>
-
-            <div id="extra-vfcash" class="pay-extra-box" hidden>
-              <div class="copy-line">
-                <span id="pay-vfcash-number">01061080300</span>
-                <button type="button" class="copy-btn" data-copy-target="pay-vfcash-number">نسخ</button>
-              </div>
-              <input id="input-vfcash-ref" type="tel" class="text-input" placeholder="رقم المحفظة المحوّل منها (اختياري)" />
-            </div>
           </div>
 
           <!-- Saved Cards -->
@@ -1003,7 +983,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js?v=12"></script>
-  <script src="app.js?v=12"></script>
+  <script src="firebase-config.js?v=13"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>
