@@ -1599,7 +1599,7 @@
     if (instaPhoneEl) instaPhoneEl.textContent = cfg.instapayPhone || '01286111015';
     $('#pay-instapay-handle').textContent = cfg.instapayHandle;
 
-    if (state.paymentMethod === 'vfcash') state.paymentMethod = 'cod';
+    if (state.paymentMethod === 'vfcash' || state.paymentMethod === 'card') state.paymentMethod = 'cod';
     $$('#view-payment [data-pay]').forEach((row) => {
       row.classList.toggle('is-selected', row.dataset.pay === state.paymentMethod);
     });
@@ -2457,7 +2457,7 @@
         }
       });
     });
-    $('#btn-add-card-demo').addEventListener('click', () => {
+    $('#btn-add-card-demo')?.addEventListener('click', () => {
       showToast('إضافة البطاقات تتفعل بعد ربط بوابة دفع (Paymob/Fawry)');
     });
     $('#toggle-use-bonus').addEventListener('change', (e) => {

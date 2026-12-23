@@ -3827,8 +3827,8 @@ a {
 
           </div>
 
-          <!-- Saved Cards -->
-          <div class="panel-card">
+          <!-- Saved Cards (temporarily hidden until Paymob/Fawry live integration) -->
+          <div id="panel-saved-cards" class="panel-card" hidden>
             <h3 class="panel-title" style="margin-bottom:8px; font-size:14.5px;">البطاقات المخزنة</h3>
 
             <button type="button" class="pay-option-row" data-pay="card">
@@ -5787,7 +5787,7 @@ window.OSAMA_FIREBASE_CONFIG = {
     if (instaPhoneEl) instaPhoneEl.textContent = cfg.instapayPhone || '01286111015';
     $('#pay-instapay-handle').textContent = cfg.instapayHandle;
 
-    if (state.paymentMethod === 'vfcash') state.paymentMethod = 'cod';
+    if (state.paymentMethod === 'vfcash' || state.paymentMethod === 'card') state.paymentMethod = 'cod';
     $$('#view-payment [data-pay]').forEach((row) => {
       row.classList.toggle('is-selected', row.dataset.pay === state.paymentMethod);
     });
@@ -6645,7 +6645,7 @@ window.OSAMA_FIREBASE_CONFIG = {
         }
       });
     });
-    $('#btn-add-card-demo').addEventListener('click', () => {
+    $('#btn-add-card-demo')?.addEventListener('click', () => {
       showToast('إضافة البطاقات تتفعل بعد ربط بوابة دفع (Paymob/Fawry)');
     });
     $('#toggle-use-bonus').addEventListener('change', (e) => {
