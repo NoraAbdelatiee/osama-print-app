@@ -1,0 +1,26 @@
+{
+  "name": "مركز أسامة للطباعة والتصوير",
+  "short_name": "مركز أسامة",
+  "description": "اطبع مستنداتك وصورك وصور جواز السفر واطلب توصيلها لباب بيتك بسرعة وأمان من مركز أسامة للطباعة والتصوير.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#D3EEFC",
+  "theme_color": "#E61E53",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

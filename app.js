@@ -1,0 +1,2030 @@
+/* ============================================================
+   مركز أسامة للطباعة والتصوير — App Logic
+   Complete client-side print ordering, real file preview & PDF
+   page detection, stationery upsell, checkout, WhatsApp handoff,
+   order tracking, and center owner settings panel.
+   ============================================================ */
+
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'osama_print_app_v1';
+
+  /* ----------------------------------------------------------
+     Default Editable Center Config
+     ---------------------------------------------------------- */
+  const DEFAULT_CONFIG = {
+    brandName: 'مركز أسامة',
+    fullName: 'مركز أسامة للطباعة والتصوير',
+    whatsapp: '201000000000',
+    etaText: 'توصيل خلال 30 دقيقة',
+    deliveryNotice: 'التوصيل السريع متاح خلال 25 - 40 دقيقة داخل نطاق المركز',
+    deliveryFee: 15,
+    freeDeliveryThreshold: 150,
+    priceBw: 0.65,
+    priceColor: 0.65,
+    priceDoubleSided: 1.0,
+    pricePhotoExtra: 3.0,
+    passportPrices: { 4: 25, 8: 40, 16: 65 },
+    finishingFees: { none: 0, staple: 2, spiral: 15, folder: 5 },
+    instapayHandle: 'osamaprint@instapay',
+    vfCashNumber: '01000000000',
+    couponCode: 'OSAMA10',
+    couponPercent: 10,
+    pointsPerEgp: 1,
+    pointsBlockSize: 1000,
+    pointsBlockValueEgp: 50
+  };
+
+  /* ----------------------------------------------------------
+     Static Catalog Data
+     ---------------------------------------------------------- */
+  const STATIONERY_ITEMS = [
+    {
+      id: 'st-pen-blue',
+      name: 'قلم جاف أزرق BIC',
+      price: 10,
+      oldPrice: 12,
+      discountPct: 14,
+      svg: `<svg viewBox="0 0 64 64" fill="none"><g transform="rotate(-35 32 32)"><rect x="26" y="10" width="12" height="36" rx="4" fill="#2563eb"/><rect x="28" y="14" width="3" height="28" rx="1.5" fill="#60a5fa"/><path d="M26 44h12l-6 12-6-12Z" fill="#f3f4f6"/><path d="M30.2 52h3.6L32 56l-1.8-4Z" fill="#1e293b"/><rect x="26" y="8" width="12" height="7" rx="2" fill="#1d4ed8"/></g></svg>`
+    },
+    {
+      id: 'st-pencil-hb',
+      name: 'قلم رصاص HB ستدلر',
+      price: 12,
+      oldPrice: 13.5,
+      discountPct: 9,
+      svg: `<svg viewBox="0 0 64 64" fill="none"><g transform="rotate(-35 32 32)"><rect x="27" y="14" width="10" height="32" fill="#fbbf24"/><rect x="27" y="14" width="3.5" height="32" fill="#f59e0b"/><rect x="27" y="9" width="10" height="5" rx="1.5" fill="#f472b6"/><rect x="27" y="12" width="10" height="3" fill="#94a3b8"/><path d="M27 46h10l-5 10-5-10Z" fill="#fde68a"/><path d="M30.3 52.6h3.4L32 56l-1.7-3.4Z" fill="#334155"/></g></svg>`
+    },
+    {
+      id: 'st-folder-a4',
+      name: 'حزمة 5 دوسيه شفاف A4',
+      price: 25,
+      oldPrice: 25,
+      discountPct: 0,
+      svg: `<svg viewBox="0 0 64 64" fill="none"><rect x="14" y="10" width="36" height="44" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="2.5"/><path d="M14 20h36" stroke="#60a5fa" stroke-width="2"/><rect x="21" y="28" width="22" height="4" rx="2" fill="#93c5fd"/><rect x="21" y="36" width="16" height="4" rx="2" fill="#93c5fd"/><circle cx="19" cy="15" r="1.8" fill="#2563eb"/></svg>`
+    },
+    {
+      id: 'st-stapler',
+      name: 'دباسة صغيرة + دبابيس',
+      price: 45,
+      oldPrice: 51,
+      discountPct: 12,
+      svg: `<svg viewBox="0 0 64 64" fill="none"><rect x="10" y="38" width="44" height="10" rx="4" fill="#334155"/><path d="M12 32c0-6 5-11 11-11h25a6 6 0 0 1 6 6v6H12v-1Z" fill="#e61e53"/><rect x="16" y="33" width="30" height="5" fill="#cbd5e1"/></svg>`
+    },
+    {
+      id: 'st-notebook',
+      name: 'نوت بوك سلك A5',
+      price: 35,
+      oldPrice: 35,
+      discountPct: 0,
+      svg: `<svg viewBox="0 0 64 64" fill="none"><rect x="16" y="9" width="34" height="46" rx="5" fill="#ffe4e6" stroke="#f43f5e" stroke-width="2.2"/><path d="M13 16h6M13 24h6M13 32h6M13 40h6M13 48h6" stroke="#475569" stroke-width="2.8" stroke-linecap="round"/><rect x="25" y="21" width="18" height="4" rx="2" fill="#fb7185"/><rect x="25" y="29" width="14" height="3" rx="1.5" fill="#fda4af"/></svg>`
+    },
+    {
+      id: 'st-sticky',
+      name: 'ملاحظات لاصقة ملونة',
+      price: 20,
+      oldPrice: 20,
+      discountPct: 0,
+      svg: `<svg viewBox="0 0 64 64" fill="none"><rect x="14" y="14" width="34" height="34" rx="4" fill="#fef08a"/><path d="M48 38 38 48V38h10Z" fill="#eab308"/><rect x="20" y="22" width="22" height="3.5" rx="1.7" fill="#ca8a04"/><rect x="20" y="29" width="16" height="3.5" rx="1.7" fill="#eab308"/><rect x="18" y="10" width="30" height="6" rx="2" fill="#fb7185" opacity=".75"/></svg>`
+    }
+  ];
+
+  const FAQ_ITEMS = [
+    {
+      q: 'ما صيغ الملفات المتاحة للطباعة؟',
+      a: 'نقبل جميع صيغ الصور (JPG, JPEG, JFIF, PNG, WEBP, HEIC, HEIF, BMP, GIF, TIFF, AVIF, DNG) والمستندات (PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, TXT, RTF)، بما في ذلك صور جواز السفر. نوصي بصيغة PDF أو JPG/PNG لأفضل معاينة.'
+    },
+    {
+      q: 'ما خيارات الطباعة المتوفرة؟',
+      a: 'أبيض وأسود أو ملوّن بسعر موحد 0.65 ج.م. للوجه الواحد و1.00 ج.م. للوجهين (وش وظهر)، اتجاه عمودي أو أفقي، ورق قياسي أو ورق صور، مع خدمات التدبيس والسلك الحلزوني وملفات البلاستيك.'
+    },
+    {
+      q: 'كيف يمكنني إضافة مستنداتي؟',
+      a: 'اضغط على "مستندات وصور" أو "صور جواز السفر" من الصفحة الرئيسية، ثم اختر التصوير بالكاميرا أو رفع صورة من المعرض أو مستند من جهازك.'
+    },
+    {
+      q: 'هل يتم حفظ مستنداتي بشكل آمن؟',
+      a: 'خصوصيتك أولويتنا في مركز أسامة. تُستخدم الملفات لإتمام الطباعة فقط ويتم حذفها تلقائيًا بعد تسليم الطلب، ولا يتم مشاركتها مع أي طرف خارجي.'
+    },
+    {
+      q: 'هل يوجد حد أقصى لعدد أو حجم الملفات؟',
+      a: 'لا يوجد حد أقصى لعدد الملفات في الدفعة الواحدة ولا لحجم الملف — يمكنك رفع أي عدد من الملفات بالأحجام التي تحتاجها. للكميات الكبيرة جدًا أو الملازم الكاملة يمكنك أيضًا التواصل معنا عبر واتساب.'
+    },
+    {
+      q: 'أواجه مشكلة في طلبي، ماذا أفعل؟',
+      a: 'يمكنك التواصل مباشرة مع فريق مركز أسامة للطباعة والتصوير عبر زر واتساب أسفل الصفحة الرئيسية أو من صفحة تتبع الطلب، وسنساعدك فورًا.'
+    }
+  ];
+
+  const STATUS_META = [
+    { key: 'received', label: 'تم استلام الطلب', sub: 'وصل طلبك إلى مركز أسامة وجاري مراجعته', cls: 'status-received' },
+    { key: 'printing', label: 'جاري الطباعة والتجهيز', sub: 'تتم طباعة وتغليف مستنداتك بدقة الآن', cls: 'status-printing' },
+    { key: 'delivering', label: 'مع المندوب في الطريق', sub: 'المندوب خرج بالطلب ومتجه لعنوانك', cls: 'status-delivering' },
+    { key: 'delivered', label: 'تم التوصيل بنجاح', sub: 'شكرًا لتعاملك مع مركز أسامة!', cls: 'status-delivered' }
+  ];
+
+  const FINISHING_LABELS = {
+    none: 'بدون تشطيب',
+    staple: 'تدبيس',
+    spiral: 'سلك حلزوني',
+    folder: 'ملف بلاستيك'
+  };
+
+  /* ----------------------------------------------------------
+     State & Persistence
+     ---------------------------------------------------------- */
+  function loadPersisted() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  const saved = loadPersisted();
+  const migratedConfig = { ...DEFAULT_CONFIG, ...(saved?.config || {}) };
+  if (saved?.config && Number(saved.config.priceBw) === 2.5 && Number(saved.config.priceColor) === 6) {
+    migratedConfig.priceBw = DEFAULT_CONFIG.priceBw;
+    migratedConfig.priceColor = DEFAULT_CONFIG.priceColor;
+  }
+
+  const state = {
+    config: migratedConfig,
+    currentView: 'home',
+    previousView: 'home',
+    activeService: 'docs', // 'docs' | 'passport'
+    draftFiles: [],
+    activeDraftIndex: 0,
+    editingCartItemId: null,
+    cart: saved?.cart || [],
+    appliedCoupon: saved?.appliedCoupon || '',
+    addresses: saved?.addresses || [
+      {
+        id: 'addr-default',
+        label: 'المنزل',
+        street: 'شارع بورسعيد، بجوار السوق الرئيسي',
+        details: 'عمارة 7، الدور 3، شقة 6',
+        phone: '01012345678',
+        note: 'اتصل قبل الوصول بـ 5 دقائق'
+      }
+    ],
+    selectedAddressId: saved?.selectedAddressId || 'addr-default',
+    paymentMethod: 'cod',
+    codChange: 'المبلغ بالضبط',
+    orders: saved?.orders || [],
+    bonusPoints: Number.isFinite(Number(saved?.bonusPoints))
+      ? Math.max(0, Math.round(Number(saved.bonusPoints)))
+      : 0,
+    bonusHistory: (saved?.bonusHistory || []).filter((h) => typeof h?.points === 'number'),
+    useBonus: false,
+    activeOrderId: null,
+    adminTab: 'orders',
+    uploadCancelled: false
+  };
+
+  function persist() {
+    try {
+      // Avoid storing huge base64 images or temporary blob URLs inside localStorage
+      const leanCart = state.cart.map((item) => {
+        if (
+          item.type === 'print' &&
+          item.previewUrl &&
+          (item.previewUrl.length > 180000 || item.previewUrl.startsWith('blob:'))
+        ) {
+          return { ...item, previewUrl: '' };
+        }
+        return item;
+      });
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          config: state.config,
+          cart: leanCart,
+          appliedCoupon: state.appliedCoupon,
+          addresses: state.addresses,
+          selectedAddressId: state.selectedAddressId,
+          orders: state.orders.slice(0, 30),
+          bonusPoints: Math.max(0, Math.round(Number(state.bonusPoints || 0))),
+          bonusHistory: (state.bonusHistory || []).slice(0, 40)
+        })
+      );
+    } catch {
+      // Silently ignore quota errors
+    }
+  }
+
+  /* ----------------------------------------------------------
+     DOM Helpers
+     ---------------------------------------------------------- */
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('is-show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('is-show'), 2600);
+  }
+
+  function fmt(num) {
+    return `${Number(num || 0).toFixed(2)} ج.م.`;
+  }
+
+  function uid(prefix = 'id') {
+    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /* ----------------------------------------------------------
+     Navigation & Sheets
+     ---------------------------------------------------------- */
+  function showView(name) {
+    if (state.currentView !== name) {
+      state.previousView = state.currentView;
+    }
+    state.currentView = name;
+    $$('.view').forEach((v) => v.classList.toggle('is-active', v.id === `view-${name}`));
+    const shell = $('#app-shell');
+    if (shell) shell.scrollTop = 0;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+
+    if (name === 'home') renderHome();
+    if (name === 'details') renderDetails();
+    if (name === 'cart') renderCart();
+    if (name === 'payment') renderPayment();
+    if (name === 'tracking') renderTracking();
+    if (name === 'orders') renderOrders();
+    if (name === 'admin') renderAdmin();
+  }
+
+  function openSheet(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('is-open');
+    if (id === 'sheet-address') renderAddresses();
+    if (id === 'sheet-bonus') renderBonusWallet();
+  }
+
+  function closeSheet(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('is-open');
+  }
+
+  /* ----------------------------------------------------------
+     Pricing Engine
+     ---------------------------------------------------------- */
+  function getPointValueEgp() {
+    const cfg = state.config;
+    const blockSize = Math.max(1, Number(cfg.pointsBlockSize || 1000));
+    const blockValue = Math.max(0, Number(cfg.pointsBlockValueEgp ?? 50));
+    return blockValue / blockSize;
+  }
+
+  function pointsToEgp(pts) {
+    return Math.round(Math.max(0, Number(pts || 0)) * getPointValueEgp() * 100) / 100;
+  }
+
+  function calcPrintItemPrice(item) {
+    const cfg = state.config;
+    if (item.service === 'passport') {
+      const packPrice = Number(cfg.passportPrices?.[item.passportPack] ?? 25);
+      const unit = packPrice;
+      const total = Math.round(unit * item.copies * 100) / 100;
+      return { unit, total, savings: 0 };
+    }
+    const baseSingle = item.colorMode === 'color' ? Number(cfg.priceColor) : Number(cfg.priceBw);
+    const paperExtra = item.paperQuality === 'photo' ? Number(cfg.pricePhotoExtra) : 0;
+    const singleSheetRate = baseSingle + paperExtra;
+    const doubleSheetRate = Number(cfg.priceDoubleSided ?? 1.0) + paperExtra;
+
+    let rawSingleTotal = singleSheetRate * item.pages * item.copies;
+    let pagesCost = rawSingleTotal;
+    let doubleSavings = 0;
+
+    if (item.sides === 'double') {
+      if (item.pages === 1) {
+        pagesCost = doubleSheetRate * item.copies;
+        doubleSavings = 0;
+      } else {
+        const fullDoubleSheets = Math.floor(item.pages / 2);
+        const remSingle = item.pages % 2;
+        pagesCost = (fullDoubleSheets * doubleSheetRate + remSingle * singleSheetRate) * item.copies;
+        doubleSavings = Math.max(0, Math.round((rawSingleTotal - pagesCost) * 100) / 100);
+      }
+    }
+
+    const finishFee = Number(cfg.finishingFees?.[item.finishing] ?? 0) * item.copies;
+    const total = Math.max(0, Math.round((pagesCost + finishFee) * 100) / 100);
+    return {
+      unit: total / Math.max(1, item.copies),
+      total,
+      savings: doubleSavings
+    };
+  }
+
+  function calcCartTotals() {
+    const cfg = state.config;
+    let printSubtotal = 0;
+    let stationerySubtotal = 0;
+    let itemSavings = 0;
+
+    state.cart.forEach((item) => {
+      if (item.type === 'print') {
+        const res = calcPrintItemPrice(item);
+        printSubtotal += res.total;
+        itemSavings += res.savings;
+      } else {
+        stationerySubtotal += Number(item.price) * Number(item.qty);
+        if (item.oldPrice && item.oldPrice > item.price) {
+          itemSavings += (item.oldPrice - item.price) * item.qty;
+        }
+      }
+    });
+
+    const subtotal = Math.round((printSubtotal + stationerySubtotal) * 100) / 100;
+    let couponDiscount = 0;
+    if (
+      state.appliedCoupon &&
+      state.appliedCoupon.toUpperCase() === cfg.couponCode.toUpperCase() &&
+      printSubtotal > 0
+    ) {
+      couponDiscount = Math.round(printSubtotal * (Number(cfg.couponPercent || 10) / 100) * 100) / 100;
+    }
+
+    let deliveryFee = state.cart.length > 0 ? Number(cfg.deliveryFee) : 0;
+    let deliverySavings = 0;
+    if (subtotal >= Number(cfg.freeDeliveryThreshold) && subtotal > 0) {
+      deliverySavings = deliveryFee;
+      deliveryFee = 0;
+    }
+
+    const payableBeforeBonus = Math.max(0, Math.round((subtotal - couponDiscount + deliveryFee) * 100) / 100);
+    const pointValue = getPointValueEgp();
+    const availablePoints = Math.max(0, Math.floor(Number(state.bonusPoints || 0)));
+
+    let pointsUsed = 0;
+    let bonusUsed = 0;
+    if (state.useBonus && availablePoints > 0 && pointValue > 0) {
+      const maxPtsForBill = Math.floor(payableBeforeBonus / pointValue);
+      pointsUsed = Math.min(availablePoints, maxPtsForBill);
+      bonusUsed = Math.min(payableBeforeBonus, pointsToEgp(pointsUsed));
+    }
+
+    const totalSavings = Math.round((itemSavings + couponDiscount + deliverySavings + bonusUsed) * 100) / 100;
+    const grandTotal = Math.max(0, Math.round((payableBeforeBonus - bonusUsed) * 100) / 100);
+
+    // Points earned on net print + stationery spend (1 EGP = 1 point by default; 1000 EGP = 1000 pts = 50 EGP)
+    const netSpendForBonus = Math.max(0, subtotal - couponDiscount - bonusUsed);
+    const earnedPoints =
+      netSpendForBonus > 0 ? Math.round(netSpendForBonus * Number(cfg.pointsPerEgp || 1)) : 0;
+    const earnedBonusEgp = pointsToEgp(earnedPoints);
+
+    return {
+      printSubtotal,
+      stationerySubtotal,
+      subtotal,
+      deliveryFee,
+      couponDiscount,
+      pointsUsed,
+      bonusUsed,
+      earnedPoints,
+      earnedBonusEgp,
+      totalSavings,
+      grandTotal
+    };
+  }
+
+  /* ----------------------------------------------------------
+     HOME VIEW
+     ---------------------------------------------------------- */
+  function renderHome() {
+    const cfg = state.config;
+    const pts = Math.max(0, Math.round(Number(state.bonusPoints || 0)));
+    const blockSize = Math.max(1, Number(cfg.pointsBlockSize || 1000));
+    const blockVal = Number(cfg.pointsBlockValueEgp ?? 50);
+
+    $('#hero-brand-name').textContent = cfg.brandName;
+    $('#hero-eta-text').textContent = cfg.etaText;
+    $('#trust-heading-text').textContent = `التزام ${cfg.brandName} للطباعة`;
+    $('#footer-brand-line').textContent = cfg.fullName;
+    $('#home-docs-price').textContent = `ابتداءً من ${cfg.priceBw.toFixed(2)} ج.م./صفحة`;
+    $('#home-passport-price').textContent = `ابتداءً من ${cfg.passportPrices[4]} ج.م./مجموعة`;
+    $('#home-bonus-sub').textContent = `كل ${blockSize} ج.م. = ${blockSize} نقطة • الـ ${blockSize} نقطة بـ ${blockVal} ج.م.`;
+    $('#home-bonus-balance').textContent = `${pts} نقطة`;
+
+    // Orders count dot
+    const activeCount = state.orders.length;
+    const dot = $('#orders-count-dot');
+    dot.textContent = String(activeCount);
+    dot.hidden = activeCount === 0;
+
+    // Floating cart bar
+    const floatBar = $('#floating-cart-bar');
+    if (state.cart.length > 0) {
+      const totals = calcCartTotals();
+      $('#floating-cart-count-badge').textContent = String(state.cart.length);
+      $('#floating-cart-total').textContent = fmt(totals.grandTotal);
+      floatBar.classList.add('is-visible');
+    } else {
+      floatBar.classList.remove('is-visible');
+    }
+
+    renderFaq($('#input-faq-search')?.value || '');
+  }
+
+  function renderBonusWallet() {
+    const cfg = state.config;
+    const pts = Math.max(0, Math.round(Number(state.bonusPoints || 0)));
+    const cashEq = pointsToEgp(pts);
+    const blockSize = Math.max(1, Number(cfg.pointsBlockSize || 1000));
+    const blockVal = Number(cfg.pointsBlockValueEgp ?? 50);
+    const progressPts = pts % blockSize;
+    const remainingPts = blockSize - progressPts;
+    const progressPct = Math.min(100, Math.round((progressPts / blockSize) * 100));
+    const unlockedBlocks = Math.floor(pts / blockSize);
+    const totalEarnedPts = (state.bonusHistory || [])
+      .filter((h) => h.points > 0)
+      .reduce((sum, h) => sum + Number(h.points), 0);
+
+    const historyHtml =
+      (state.bonusHistory || []).length === 0
+        ? `<div style="text-align:center; padding:12px 0; font-size:12.5px; color:var(--text-muted); font-weight:700;">لسه مفيش حركات نقاط — اطلب أول مستند واجمع نقاطك!</div>`
+        : state.bonusHistory
+            .map(
+              (h) => `
+          <div class="bonus-log-row">
+            <div style="min-width:0;">
+              <div style="font-weight:800; color:var(--text-main);">${escapeHtml(h.title)}</div>
+              <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(h.date)}</div>
+            </div>
+            <span class="bonus-log-val ${h.points >= 0 ? 'is-plus' : 'is-minus'}">${
+                h.points >= 0 ? '+' : ''
+              }${h.points} نقطة</span>
+          </div>`
+            )
+            .join('');
+
+    $('#bonus-wallet-content').innerHTML = `
+      <div class="bonus-wallet-hero">
+        <div class="bonus-wallet-label">رصيد نقاطك المتاح</div>
+        <div class="bonus-wallet-amount">${pts} نقطة</div>
+        <div class="bonus-wallet-meta">تساوي ${fmt(cashEq)} • إجمالي ما جمعته: ${totalEarnedPts} نقطة</div>
+      </div>
+
+      <div class="panel-card" style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <h3 class="panel-title" style="font-size:14px;">مكافأة الـ ${blockSize} نقطة (${blockVal} ج.م.)</h3>
+          <span style="font-size:12px;font-weight:800;color:var(--primary);">${progressPct}%</span>
+        </div>
+        <p style="margin:5px 0 0; font-size:12px; color:var(--text-secondary); font-weight:600;">
+          ${
+            unlockedBlocks > 0
+              ? `مبروك! معاك <strong>${unlockedBlocks}</strong> مكافأة جاهزة (${fmt(unlockedBlocks * blockVal)}) • وباقي <strong>${remainingPts}</strong> نقطة للمكافأة التالية.`
+              : `باقي لك <strong>${remainingPts}</strong> نقطة وتوصل لـ <strong>${blockVal} ج.م.</strong> خصم!`
+          }
+        </p>
+        <div class="points-progress-track">
+          <div class="points-progress-fill" style="width:${progressPct}%;"></div>
+        </div>
+      </div>
+
+      <div class="panel-card" style="margin-bottom:12px;">
+        <h3 class="panel-title" style="font-size:14px; margin-bottom:6px;">سجل النقاط</h3>
+        ${historyHtml}
+      </div>
+
+      <div class="panel-card" style="font-size:12px; color:var(--text-secondary); line-height:1.7; font-weight:600;">
+        <strong style="color:var(--text-main); display:block; margin-bottom:4px;">إزاي نظام النقاط شغال؟</strong>
+        <div>• كل <strong>1 ج.م.</strong> بتنفقه في الطباعة والأدوات المكتبية = <strong>${cfg.pointsPerEgp} نقطة</strong> (الـ <strong>${blockSize} ج.م.</strong> = <strong>${blockSize * cfg.pointsPerEgp} نقطة</strong>).</div>
+        <div>• كل <strong>${blockSize} نقطة</strong> = <strong>${blockVal} ج.م.</strong> (قيمة النقطة الواحدة <strong>${getPointValueEgp().toFixed(2)} ج.م.</strong>).</div>
+        <div>• تقدر تفعل خصم نقاطك مباشرة في صفحة الدفع.</div>
+      </div>
+    `;
+  }
+
+  function renderFaq(query = '') {
+    const list = $('#faq-list');
+    const q = query.trim().toLowerCase();
+    const filtered = q
+      ? FAQ_ITEMS.filter((item) => item.q.toLowerCase().includes(q) || item.a.toLowerCase().includes(q))
+      : FAQ_ITEMS;
+
+    if (filtered.length === 0) {
+      list.innerHTML = `<div style="padding:18px; text-align:center; font-size:13px; color:var(--text-muted); font-weight:700;">لا توجد نتائج مطابقة للبحث.</div>`;
+      return;
+    }
+
+    list.innerHTML = filtered
+      .map(
+        (item, idx) => `
+      <div class="faq-item ${idx === 0 && q ? 'is-open' : ''}">
+        <button class="faq-question" type="button" aria-expanded="${idx === 0 && q ? 'true' : 'false'}">
+          <span>${escapeHtml(item.q)}</span>
+          <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+        </button>
+        <div class="faq-answer" style="${idx === 0 && q ? 'max-height:220px;' : ''}">
+          <div class="faq-answer-inner">${escapeHtml(item.a)}</div>
+        </div>
+      </div>`
+      )
+      .join('');
+
+    list.querySelectorAll('.faq-question').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = btn.closest('.faq-item');
+        const ans = item.querySelector('.faq-answer');
+        const isOpen = item.classList.toggle('is-open');
+        btn.setAttribute('aria-expanded', String(isOpen));
+        ans.style.maxHeight = isOpen ? `${ans.scrollHeight}px` : '0px';
+      });
+    });
+  }
+
+  /* ----------------------------------------------------------
+     FILE READING & PDF PAGE COUNT ESTIMATION
+     ---------------------------------------------------------- */
+  function estimatePdfPages(arrayBuffer) {
+    try {
+      const bytes = new Uint8Array(arrayBuffer);
+      const maxScan = Math.min(bytes.length, 1500000);
+      let text = '';
+      const chunk = 8192;
+      for (let i = 0; i < maxScan; i += chunk) {
+        text += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunk, maxScan)));
+      }
+      // Look for /Type /Pages ... /Count N
+      const counts = [...text.matchAll(/\/Count\s+(\d{1,4})/g)].map((m) => parseInt(m[1], 10));
+      if (counts.length > 0) {
+        const max = Math.max(...counts.filter((n) => n > 0 && n < 1000));
+        if (Number.isFinite(max) && max > 0) return max;
+      }
+      // Fallback: count /Type /Page (not /Pages)
+      const pages = text.match(/\/Type\s*\/Page\b(?!s)/g);
+      if (pages && pages.length > 0) return pages.length;
+    } catch {
+      // Ignore parse failures
+    }
+    return 1;
+  }
+
+  const IMAGE_EXTS = ['jpg', 'jpeg', 'jfif', 'pjpeg', 'pjp', 'png', 'webp', 'heic', 'heif', 'bmp', 'gif', 'tif', 'tiff', 'avif', 'svg', 'ico', 'dng', 'raw'];
+
+  function getFileExt(name) {
+    const parts = String(name || '').split('.');
+    return parts.length > 1 ? parts.pop().toLowerCase() : '';
+  }
+
+  function isImageFile(name, mime) {
+    const m = String(mime || '').toLowerCase();
+    return m.startsWith('image/') || IMAGE_EXTS.includes(getFileExt(name));
+  }
+
+  function makeDraftFromFile({ name, mime, size, previewUrl, pages }) {
+    const ext = getFileExt(name);
+    const isImage = isImageFile(name, mime);
+    return {
+      id: uid('file'),
+      name,
+      ext: ext || (isImage ? 'jpg' : 'pdf'),
+      isImage,
+      size,
+      previewUrl: previewUrl || '',
+      service: state.activeService,
+      pages: pages || 1,
+      copies: 1,
+      colorMode: state.activeService === 'passport' ? 'color' : isImage ? 'color' : 'bw',
+      sides: 'single',
+      orientation: 'portrait',
+      paperQuality: isImage && state.activeService === 'docs' ? 'photo' : 'standard',
+      finishing: 'none',
+      passportPack: 4,
+      passportBg: 'white',
+      passportFinish: 'matte',
+      note: ''
+    };
+  }
+
+  function readFileToDraft(file) {
+    return new Promise((resolve) => {
+      const isImage = isImageFile(file.name, file.type);
+      const isPdf =
+        String(file.type || '').toLowerCase() === 'application/pdf' ||
+        getFileExt(file.name) === 'pdf';
+
+      if (isImage) {
+        // Use lightweight object URL for large images (> 4 MB) to avoid memory spikes
+        if (file.size > 4 * 1024 * 1024) {
+          resolve(
+            makeDraftFromFile({
+              name: file.name,
+              mime: file.type,
+              size: file.size,
+              previewUrl: URL.createObjectURL(file),
+              pages: 1
+            })
+          );
+          return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () =>
+          resolve(makeDraftFromFile({ name: file.name, mime: file.type, size: file.size, pages: 1 }));
+        reader.onload = () =>
+          resolve(
+            makeDraftFromFile({
+              name: file.name,
+              mime: file.type,
+              size: file.size,
+              previewUrl: String(reader.result || ''),
+              pages: 1
+            })
+          );
+        reader.readAsDataURL(file);
+        return;
+      }
+
+      if (isPdf) {
+        // For huge PDFs (> 4 MB), scan only head + tail slices so mobile browsers never run out of RAM
+        const scanPromise =
+          file.size > 4 * 1024 * 1024
+            ? Promise.all([
+                file.slice(0, 2 * 1024 * 1024).arrayBuffer(),
+                file.slice(Math.max(0, file.size - 1 * 1024 * 1024)).arrayBuffer()
+              ]).then(([head, tail]) => Math.max(estimatePdfPages(head), estimatePdfPages(tail)))
+            : file.arrayBuffer().then((buf) => estimatePdfPages(buf));
+
+        scanPromise
+          .catch(() => 1)
+          .then((pages) =>
+            resolve(
+              makeDraftFromFile({
+                name: file.name,
+                mime: file.type || 'application/pdf',
+                size: file.size,
+                previewUrl: '',
+                pages: pages || 1
+              })
+            )
+          );
+        return;
+      }
+
+      resolve(
+        makeDraftFromFile({
+          name: file.name,
+          mime: file.type || 'application/octet-stream',
+          size: file.size,
+          previewUrl: '',
+          pages: 1
+        })
+      );
+    });
+  }
+
+  async function handleFilesSelected(fileList, append = false) {
+    const incoming = Array.from(fileList || []);
+    if (incoming.length === 0) return;
+
+    const batch = incoming;
+    closeSheet('sheet-upload');
+    state.uploadCancelled = false;
+    state.editingCartItemId = null;
+    showView('uploading');
+
+    const percentText = $('#upload-percent-text');
+    const fillBar = $('#upload-fill-bar');
+    const caption = $('#upload-file-caption');
+
+    percentText.textContent = '0% تمت الإضافة';
+    fillBar.style.width = '0%';
+    caption.textContent = `جاري إضافة ${batch[0].name}...`;
+
+    // Smooth visual progress while reading real files
+    const readPromise = Promise.all(batch.map(readFileToDraft));
+    let pct = 0;
+    const tick = setInterval(() => {
+      if (state.uploadCancelled) {
+        clearInterval(tick);
+        return;
+      }
+      pct = Math.min(92, pct + Math.floor(Math.random() * 18) + 12);
+      percentText.textContent = `${pct}% تمت الإضافة`;
+      fillBar.style.width = `${pct}%`;
+    }, 110);
+
+    const parsed = (await readPromise).filter(Boolean);
+    await new Promise((r) => setTimeout(r, 420));
+    clearInterval(tick);
+
+    if (state.uploadCancelled) return;
+    if (parsed.length === 0) {
+      showView(append && state.draftFiles.length > 0 ? 'details' : 'home');
+      return;
+    }
+
+    percentText.textContent = '100% تمت الإضافة';
+    fillBar.style.width = '100%';
+    await new Promise((r) => setTimeout(r, 220));
+
+    if (append) {
+      state.draftFiles.push(...parsed);
+      state.activeDraftIndex = state.draftFiles.length - 1;
+    } else {
+      state.draftFiles = parsed;
+      state.activeDraftIndex = 0;
+    }
+    showView('details');
+  }
+
+  async function addDemoFile() {
+    closeSheet('sheet-upload');
+    state.uploadCancelled = false;
+    state.editingCartItemId = null;
+    showView('uploading');
+
+    const percentText = $('#upload-percent-text');
+    const fillBar = $('#upload-fill-bar');
+    const caption = $('#upload-file-caption');
+
+    const isPassport = state.activeService === 'passport';
+    caption.textContent = isPassport ? 'صورة-جواز-سفر-تجريبية.jpg' : 'ملخص-محاضرة-أسامة.pdf';
+
+    for (let p = 0; p <= 100; p += 20) {
+      if (state.uploadCancelled) return;
+      percentText.textContent = `${p}% تمت الإضافة`;
+      fillBar.style.width = `${p}%`;
+      await new Promise((r) => setTimeout(r, 110));
+    }
+
+    if (isPassport) {
+      const demoDraft = makeDraftFromFile({
+        name: 'صورة-جواز-سفر.jpg',
+        mime: 'image/jpeg',
+        size: 320000,
+        previewUrl: 'assets/passport-card.webp',
+        pages: 1
+      });
+      demoDraft.service = 'passport';
+      state.draftFiles = [demoDraft];
+    } else {
+      const demoDraft = makeDraftFromFile({
+        name: 'مستند-تجريبي-A4.pdf',
+        mime: 'application/pdf',
+        size: 540000,
+        previewUrl: '',
+        pages: 3
+      });
+      demoDraft.service = 'docs';
+      state.draftFiles = [demoDraft];
+    }
+    state.activeDraftIndex = 0;
+    showView('details');
+  }
+
+  /* ----------------------------------------------------------
+     VIEW 3: PRINT DETAILS / CONFIGURATION
+     ---------------------------------------------------------- */
+  function renderDetails() {
+    const draft = state.draftFiles[state.activeDraftIndex];
+    if (!draft) {
+      showView('home');
+      return;
+    }
+
+    const cfg = state.config;
+    const isPassport = draft.service === 'passport';
+
+    $('#details-header-title').textContent = isPassport ? 'تفاصيل صور جواز السفر' : 'تفاصيل الطباعة';
+    $('#btn-details-add-more').style.display = state.editingCartItemId ? 'none' : 'inline-flex';
+    $('#doc-pages-adjust-row').style.display = isPassport ? 'none' : 'flex';
+    $('#docs-options-block').style.display = isPassport ? 'none' : 'flex';
+    $('#passport-options-block').style.display = isPassport ? 'flex' : 'none';
+    $('#copies-label').textContent = isPassport ? 'عدد المجموعات' : 'عدد النسخ';
+    $('#btn-add-to-cart').textContent = state.editingCartItemId ? 'حفظ التعديلات' : 'أضف للسلة';
+
+    // Price Labels
+    $('#price-lbl-bw').textContent = `${cfg.priceBw.toFixed(2)} ج.م./صفحة`;
+    $('#price-lbl-color').textContent = `${cfg.priceColor.toFixed(2)} ج.م./صفحة`;
+    const dblLbl = $('#price-lbl-double');
+    if (dblLbl) dblLbl.textContent = `${Number(cfg.priceDoubleSided ?? 1).toFixed(2)} ج.م.`;
+    $('#price-lbl-photo').textContent = `+${cfg.pricePhotoExtra.toFixed(2)} ج.م./صفحة`;
+    $('#price-lbl-p4').textContent = `${cfg.passportPrices[4]} ج.م.`;
+    $('#price-lbl-p8').textContent = `${cfg.passportPrices[8]} ج.م.`;
+    $('#price-lbl-p16').textContent = `${cfg.passportPrices[16]} ج.م.`;
+
+    // Finishing chips labels
+    const finLabels = {
+      none: 'بدون',
+      staple: `تدبيس (+${cfg.finishingFees.staple} ج.م.)`,
+      spiral: `سلك حلزوني (+${cfg.finishingFees.spiral} ج.م.)`,
+      folder: `ملف بلاستيك (+${cfg.finishingFees.folder} ج.م.)`
+    };
+    $$('#finishing-chips .choice-chip').forEach((chip) => {
+      const val = chip.dataset.val;
+      chip.textContent = finLabels[val];
+      chip.classList.toggle('is-selected', draft.finishing === val);
+    });
+
+    // Preview Card
+    const card = $('#preview-card');
+    card.classList.toggle('is-landscape', !isPassport && draft.orientation === 'landscape');
+
+    const media = $('#preview-media-area');
+    media.classList.toggle('is-bw', !isPassport && draft.colorMode === 'bw');
+
+    const makeAttachedFallbackHtml = (label = 'مرفق جاهز للطباعة') => `
+      <div class="mock-doc-sheet">
+        <div class="mock-doc-header">
+          <span class="mock-doc-ext ${['doc', 'docx'].includes(draft.ext) ? 'is-docx' : ''}">${escapeHtml((draft.ext || 'FILE').toUpperCase())}</span>
+          <span style="font-size:10px;font-weight:800;color:var(--green);">تم الإرفاق ✓</span>
+        </div>
+        <p class="mock-doc-name" style="font-size:11.5px;margin:8px 0 4px;">${escapeHtml(draft.name)}</p>
+        <p style="margin:0;font-size:10px;font-weight:700;color:var(--text-muted);text-align:center;">${escapeHtml(label)}</p>
+      </div>`;
+
+    if (isPassport) {
+      if (draft.previewUrl) {
+        const tileCount = draft.passportPack === 16 ? 8 : draft.passportPack;
+        const bgClass = draft.passportBg === 'blue' ? 'bg-blue' : draft.passportBg === 'white' ? 'bg-white' : '';
+        media.innerHTML = `
+          <div class="passport-grid-preview ${tileCount > 4 ? 'is-dense' : ''}">
+            ${Array.from({ length: tileCount })
+              .map(
+                () => `<div class="passport-tile ${bgClass}"><img src="${escapeHtml(draft.previewUrl)}" alt="صورة جواز" /></div>`
+              )
+              .join('')}
+          </div>`;
+        const firstImg = media.querySelector('img');
+        if (firstImg) {
+          firstImg.addEventListener(
+            'error',
+            () => {
+              media.innerHTML = makeAttachedFallbackHtml('صورة جواز السفر مرفقة وجاهزة للطباعة');
+            },
+            { once: true }
+          );
+        }
+      } else {
+        media.innerHTML = makeAttachedFallbackHtml('ملف جواز السفر مرفق وجاهز للطباعة');
+      }
+      $('#preview-pill-caption').textContent = `${draft.name} • مجموعة ${draft.passportPack} صور`;
+    } else if (draft.previewUrl) {
+      media.innerHTML = `<img src="${escapeHtml(draft.previewUrl)}" alt="${escapeHtml(draft.name)}" class="preview-uploaded-img" />`;
+      const imgEl = media.querySelector('img');
+      if (imgEl) {
+        imgEl.addEventListener(
+          'error',
+          () => {
+            media.innerHTML = makeAttachedFallbackHtml('تم إرفاق الصورة وجاهزة للطباعة');
+          },
+          { once: true }
+        );
+      }
+      $('#preview-pill-caption').textContent = `${draft.name} • الصفحة 1 من ${draft.pages}`;
+    } else {
+      const isDocx = ['doc', 'docx'].includes(draft.ext);
+      media.innerHTML = `
+        <div class="mock-doc-sheet">
+          <div class="mock-doc-header">
+            <span class="mock-doc-ext ${isDocx ? 'is-docx' : ''}">${escapeHtml((draft.ext || 'FILE').toUpperCase())}</span>
+            <span style="font-size:10px;font-weight:800;color:var(--text-muted);">${draft.pages} صفحة</span>
+          </div>
+          <div class="mock-doc-lines">
+            <div class="mock-bar is-dark" style="width:76%;"></div>
+            <div class="mock-bar is-accent"></div>
+            <div class="mock-bar" style="width:94%;"></div>
+            <div class="mock-bar" style="width:82%;"></div>
+            <div class="mock-bar" style="width:90%;"></div>
+            <div class="mock-bar" style="width:65%;"></div>
+          </div>
+          <p class="mock-doc-name">${escapeHtml(draft.name)}</p>
+        </div>`;
+      $('#preview-pill-caption').textContent = `${draft.name} • الصفحة 1 من ${draft.pages}`;
+    }
+
+    // Carousel controls
+    const hasMany = state.draftFiles.length > 1;
+    $('#btn-prev-file').style.visibility = hasMany ? 'visible' : 'hidden';
+    $('#btn-next-file').style.visibility = hasMany ? 'visible' : 'hidden';
+    $('#btn-prev-file').disabled = state.activeDraftIndex <= 0;
+    $('#btn-next-file').disabled = state.activeDraftIndex >= state.draftFiles.length - 1;
+    if (!hasMany) {
+      $('#preview-dots').innerHTML = '';
+    } else if (state.draftFiles.length > 8) {
+      $('#preview-dots').innerHTML = `<span style="font-size:12px;font-weight:800;color:var(--text-secondary);background:#fff;padding:3px 12px;border-radius:99px;border:1px solid var(--border);">ملف ${state.activeDraftIndex + 1} من ${state.draftFiles.length}</span>`;
+    } else {
+      $('#preview-dots').innerHTML = state.draftFiles
+        .map(
+          (_, idx) =>
+            `<button type="button" class="preview-dot ${idx === state.activeDraftIndex ? 'is-active' : ''}" data-slide="${idx}" aria-label="ملف ${idx + 1}"></button>`
+        )
+        .join('');
+      $$('#preview-dots .preview-dot').forEach((dot) => {
+        dot.addEventListener('click', () => {
+          state.activeDraftIndex = Number(dot.dataset.slide);
+          renderDetails();
+        });
+      });
+    }
+
+    // Copies & pages
+    $('#copies-val').textContent = String(draft.copies);
+    $('#input-doc-pages').value = String(draft.pages);
+    $('#copies-sublabel').textContent = isPassport
+      ? `${draft.passportPack} صور × ${draft.copies} مجموعة`
+      : `صفحة ${draft.pages} × ${draft.copies}`;
+    $('#input-print-note').value = draft.note || '';
+
+    // Highlight selected option cards
+    $$('#view-details [data-opt]').forEach((btn) => {
+      const opt = btn.dataset.opt;
+      if (opt === 'finishing') return;
+      const val = btn.dataset.val;
+      btn.classList.toggle('is-selected', String(draft[opt]) === String(val));
+    });
+
+    // Total across all draft files
+    const totals = state.draftFiles.reduce(
+      (acc, f) => {
+        const res = calcPrintItemPrice(f);
+        acc.price += res.total;
+        acc.pages += f.service === 'passport' ? f.passportPack * f.copies : f.pages * f.copies;
+        return acc;
+      },
+      { price: 0, pages: 0 }
+    );
+
+    $('#details-total-price').textContent = fmt(totals.price);
+    const countLabel =
+      state.draftFiles.length === 1
+        ? isPassport
+          ? `1 مجموعة، ${totals.pages} صورة`
+          : `1 مستند، ${totals.pages} صفحة`
+        : `${state.draftFiles.length} ملفات، ${totals.pages} صفحة`;
+    $('#details-total-sub').textContent = countLabel;
+  }
+
+  function commitDraftToCart() {
+    if (state.draftFiles.length === 0) return;
+
+    if (state.editingCartItemId) {
+      const idx = state.cart.findIndex((i) => i.id === state.editingCartItemId);
+      if (idx !== -1) {
+        state.cart[idx] = { ...state.draftFiles[0], type: 'print', id: state.editingCartItemId };
+      }
+      state.editingCartItemId = null;
+      showToast('تم حفظ تعديلات الطباعة');
+    } else {
+      state.draftFiles.forEach((f) => {
+        state.cart.push({ ...f, type: 'print', id: uid('print') });
+      });
+      showToast(
+        state.draftFiles.length === 1
+          ? 'تمت إضافة الملف للسلة'
+          : `تمت إضافة ${state.draftFiles.length} ملفات للسلة`
+      );
+    }
+
+    state.draftFiles = [];
+    persist();
+    showView('cart');
+  }
+
+  /* ----------------------------------------------------------
+     VIEW 4: CART & UPSELL
+     ---------------------------------------------------------- */
+  function describePrintOptions(item) {
+    if (item.service === 'passport') {
+      const bg = item.passportBg === 'blue' ? 'خلفية زرقاء' : item.passportBg === 'white' ? 'خلفية بيضاء' : 'خلفية أصلية';
+      const fin = item.passportFinish === 'glossy' ? 'لامع' : 'مطفي';
+      return `${item.passportPack} صور، ${bg}، ${fin}`;
+    }
+    const parts = [
+      item.colorMode === 'color' ? 'ملوّن' : 'أبيض وأسود',
+      item.sides === 'double' ? 'وجهين' : 'وجه واحد',
+      item.orientation === 'landscape' ? 'أفقي' : 'عمودي',
+      item.paperQuality === 'photo' ? 'ورق صور' : 'قياسي'
+    ];
+    if (item.finishing && item.finishing !== 'none') parts.push(FINISHING_LABELS[item.finishing]);
+    return parts.join('، ');
+  }
+
+  function renderCart() {
+    const cfg = state.config;
+    $('#cart-eta-label').textContent = cfg.etaText;
+    $('#cart-delivery-notice').textContent = cfg.deliveryNotice;
+
+    const totals = calcCartTotals();
+    const banner = $('#cart-savings-banner');
+    if (totals.totalSavings >= 0.05) {
+      banner.hidden = false;
+      $('#cart-savings-val').textContent = `${totals.totalSavings.toFixed(totals.totalSavings % 1 === 0 ? 0 : 2)} ج.م.`;
+    } else {
+      banner.hidden = true;
+    }
+
+    const earnBanner = $('#cart-bonus-earn-banner');
+    if (totals.earnedPoints > 0) {
+      earnBanner.hidden = false;
+      $('#cart-bonus-earn-text').textContent = `هتكسب +${totals.earnedPoints} نقطة على الطلب ده! (تساوي ${fmt(totals.earnedBonusEgp)})`;
+    } else {
+      earnBanner.hidden = true;
+    }
+
+    const list = $('#cart-items-list');
+    if (state.cart.length === 0) {
+      list.innerHTML = `
+        <div class="empty-cart-box">
+          <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.6">
+            <path d="M6 6h15l-1.5 9h-12L6 6Z"/>
+            <path d="M6 6 5 3H2"/>
+            <circle cx="9" cy="20" r="1.5"/>
+            <circle cx="18" cy="20" r="1.5"/>
+          </svg>
+          <p>سلتك فارغة حاليًا — أضف ملفاتك للطباعة</p>
+          <button id="btn-empty-start" class="btn-primary" type="button">إضافة مستند للطباعة</button>
+        </div>`;
+      $('#btn-empty-start')?.addEventListener('click', () => {
+        state.activeService = 'docs';
+        openSheet('sheet-upload');
+      });
+    } else {
+      const docThumbSvg = `<svg viewBox="0 0 36 42" fill="none"><rect x="3" y="2" width="30" height="38" rx="4" fill="#fff" stroke="#cbd5e1" stroke-width="2"/><rect x="8" y="9" width="14" height="4" rx="2" fill="#e61e53"/><rect x="8" y="17" width="20" height="3" rx="1.5" fill="#cbd5e1"/><rect x="8" y="23" width="18" height="3" rx="1.5" fill="#e2e8f0"/><rect x="8" y="29" width="12" height="3" rx="1.5" fill="#e2e8f0"/></svg>`;
+      list.innerHTML = state.cart
+        .map((item) => {
+          if (item.type === 'print') {
+            const p = calcPrintItemPrice(item);
+            const thumb = item.previewUrl
+              ? `<img src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.name)}" />`
+              : docThumbSvg;
+            return `
+              <div class="cart-item-row">
+                <div class="cart-thumb">${thumb}</div>
+                <div class="cart-item-info">
+                  <p class="cart-item-name">${escapeHtml(item.name)}</p>
+                  <p class="cart-item-meta">${item.service === 'passport' ? 'صور جواز السفر' : `${item.pages} صفحة`}</p>
+                  <p class="cart-item-meta">${escapeHtml(describePrintOptions(item))}</p>
+                  <button type="button" class="cart-edit-btn" data-edit-item="${item.id}">تعديل</button>
+                </div>
+                <div class="cart-item-side">
+                  <div class="stepper" style="height:32px;">
+                    <button type="button" class="stepper-btn" style="width:28px;" data-qty-delta="1" data-item-id="${item.id}">+</button>
+                    <span class="stepper-val" style="min-width:22px; font-size:13px;">${item.copies}</span>
+                    <button type="button" class="stepper-btn" style="width:28px;" data-qty-delta="-1" data-item-id="${item.id}">−</button>
+                  </div>
+                  <span class="cart-item-price">${fmt(p.total)}</span>
+                </div>
+              </div>`;
+          }
+          // Stationery item
+          const st = STATIONERY_ITEMS.find((s) => s.id === item.stationeryId);
+          return `
+            <div class="cart-item-row">
+              <div class="cart-thumb">${st ? st.svg : ''}</div>
+              <div class="cart-item-info">
+                <p class="cart-item-name">${escapeHtml(item.name)}</p>
+                <p class="cart-item-meta">أدوات مكتبية • ${fmt(item.price)} / قطعة</p>
+              </div>
+              <div class="cart-item-side">
+                <div class="stepper" style="height:32px;">
+                  <button type="button" class="stepper-btn" style="width:28px;" data-qty-delta="1" data-item-id="${item.id}">+</button>
+                  <span class="stepper-val" style="min-width:22px; font-size:13px;">${item.qty}</span>
+                  <button type="button" class="stepper-btn" style="width:28px;" data-qty-delta="-1" data-item-id="${item.id}">−</button>
+                </div>
+                <span class="cart-item-price">${fmt(item.price * item.qty)}</span>
+              </div>
+            </div>`;
+        })
+        .join('');
+
+      list.querySelectorAll('.cart-thumb img').forEach((img) => {
+        img.addEventListener(
+          'error',
+          () => {
+            const parent = img.parentElement;
+            if (parent) parent.innerHTML = docThumbSvg;
+          },
+          { once: true }
+        );
+      });
+
+      list.querySelectorAll('[data-edit-item]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.editItem;
+          const found = state.cart.find((i) => i.id === id);
+          if (!found) return;
+          state.editingCartItemId = id;
+          state.draftFiles = [{ ...found }];
+          state.activeDraftIndex = 0;
+          showView('details');
+        });
+      });
+
+      list.querySelectorAll('[data-qty-delta]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.itemId;
+          const delta = Number(btn.dataset.qtyDelta);
+          const idx = state.cart.findIndex((i) => i.id === id);
+          if (idx === -1) return;
+          const item = state.cart[idx];
+          if (item.type === 'print') {
+            item.copies += delta;
+            if (item.copies <= 0) state.cart.splice(idx, 1);
+          } else {
+            item.qty += delta;
+            if (item.qty <= 0) state.cart.splice(idx, 1);
+          }
+          persist();
+          renderCart();
+        });
+      });
+    }
+
+    // Upsell Shelf
+    const upsell = $('#upsell-carousel');
+    upsell.innerHTML = STATIONERY_ITEMS.map(
+      (st) => `
+      <div class="upsell-card">
+        ${st.discountPct > 0 ? `<div class="upsell-discount">${st.discountPct}%<br/>خصم</div>` : ''}
+        <div class="upsell-art">${st.svg}</div>
+        <p class="upsell-name">${escapeHtml(st.name)}</p>
+        <div class="upsell-bottom">
+          <span class="upsell-price">${st.price} ج.م.</span>
+          <button type="button" class="upsell-add-btn" data-add-st="${st.id}" aria-label="أضف ${escapeHtml(st.name)}">+</button>
+        </div>
+      </div>`
+    ).join('');
+
+    upsell.querySelectorAll('[data-add-st]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const st = STATIONERY_ITEMS.find((s) => s.id === btn.dataset.addSt);
+        if (!st) return;
+        const existing = state.cart.find((i) => i.type === 'stationery' && i.stationeryId === st.id);
+        if (existing) existing.qty += 1;
+        else {
+          state.cart.push({
+            id: uid('st'),
+            type: 'stationery',
+            stationeryId: st.id,
+            name: st.name,
+            price: st.price,
+            oldPrice: st.oldPrice,
+            qty: 1
+          });
+        }
+        persist();
+        renderCart();
+        showToast(`تمت إضافة "${st.name}"`);
+      });
+    });
+
+    // Coupon input & feedback
+    $('#input-coupon').value = state.appliedCoupon || '';
+    const fb = $('#coupon-feedback');
+    if (
+      state.appliedCoupon &&
+      state.appliedCoupon.toUpperCase() === cfg.couponCode.toUpperCase()
+    ) {
+      fb.innerHTML = `<span style="color:var(--green);font-weight:800;">تم تطبيق خصم ${cfg.couponPercent}% بنجاح!</span>`;
+    } else {
+      fb.innerHTML = `جرّب كود <strong>${escapeHtml(cfg.couponCode)}</strong> لخصم ${cfg.couponPercent}% على الطباعة.`;
+    }
+
+    // Address display
+    const addr = getSelectedAddress();
+    $('#cart-address-label').textContent = addr
+      ? `${addr.label} - ${addr.street}${addr.details ? ` (${addr.details})` : ''}`
+      : 'اختر عنوان التوصيل';
+
+    const payBtn = $('#btn-go-payment');
+    payBtn.disabled = state.cart.length === 0;
+    payBtn.textContent =
+      state.cart.length === 0
+        ? 'اختيار طريقة الدفع'
+        : `اختيار طريقة الدفع • ${fmt(totals.grandTotal)}`;
+  }
+
+  /* ----------------------------------------------------------
+     ADDRESSES
+     ---------------------------------------------------------- */
+  function getSelectedAddress() {
+    return state.addresses.find((a) => a.id === state.selectedAddressId) || state.addresses[0] || null;
+  }
+
+  function renderAddresses() {
+    const container = $('#saved-addresses-list');
+    container.innerHTML = state.addresses
+      .map(
+        (addr) => `
+      <button type="button" class="saved-addr-card ${addr.id === state.selectedAddressId ? 'is-selected' : ''}" data-pick-addr="${addr.id}">
+        <div style="flex:1; min-width:0;">
+          <div style="font-size:13.5px; font-weight:800; color:var(--text-main);">${escapeHtml(addr.label)} • <span style="direction:ltr; display:inline-block;">${escapeHtml(addr.phone)}</span></div>
+          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(addr.street)} ${addr.details ? `— ${escapeHtml(addr.details)}` : ''}</div>
+          ${addr.note ? `<div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeHtml(addr.note)}</div>` : ''}
+        </div>
+        <span class="radio-dot" style="${addr.id === state.selectedAddressId ? 'border-color:var(--primary);' : ''}"></span>
+      </button>`
+      )
+      .join('');
+
+    container.querySelectorAll('[data-pick-addr]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedAddressId = btn.dataset.pickAddr;
+        persist();
+        closeSheet('sheet-address');
+        renderCart();
+        showToast('تم تحديث عنوان التوصيل');
+      });
+    });
+  }
+
+  /* ----------------------------------------------------------
+     VIEW 5: PAYMENT OPTIONS
+     ---------------------------------------------------------- */
+  function renderPayment() {
+    const cfg = state.config;
+    $('#pay-instapay-handle').textContent = cfg.instapayHandle;
+    $('#pay-vfcash-number').textContent = cfg.vfCashNumber;
+
+    $$('#view-payment [data-pay]').forEach((row) => {
+      row.classList.toggle('is-selected', row.dataset.pay === state.paymentMethod);
+    });
+    $('#extra-instapay').hidden = state.paymentMethod !== 'instapay';
+    $('#extra-vfcash').hidden = state.paymentMethod !== 'vfcash';
+    $('#extra-cod').hidden = state.paymentMethod !== 'cod';
+
+    const totals = calcCartTotals();
+    const pts = Math.max(0, Math.round(Number(state.bonusPoints || 0)));
+    const ptsCash = pointsToEgp(pts);
+    const bonusToggle = $('#toggle-use-bonus');
+    bonusToggle.disabled = pts <= 0;
+    if (pts <= 0) state.useBonus = false;
+    bonusToggle.checked = Boolean(state.useBonus && pts > 0);
+    $('#pay-bonus-available').textContent =
+      pts > 0
+        ? `رصيدك الحالي: ${pts} نقطة (${fmt(ptsCash)}) — فعّل للخصم من الفاتورة`
+        : 'رصيدك الحالي: 0 نقطة (هتكسب نقاط بعد الطلب ده!)';
+
+    $('#bill-print').textContent = fmt(totals.printSubtotal);
+    $('#bill-stationery-row').hidden = totals.stationerySubtotal <= 0;
+    $('#bill-stationery').textContent = fmt(totals.stationerySubtotal);
+    $('#bill-delivery').textContent = totals.deliveryFee === 0 ? 'مجاني' : fmt(totals.deliveryFee);
+    $('#bill-discount-row').hidden = totals.couponDiscount <= 0;
+    $('#bill-discount').innerHTML = `<span dir="ltr">-${totals.couponDiscount.toFixed(2)}</span> ج.م.`;
+    $('#bill-bonus-used-row').hidden = totals.bonusUsed <= 0;
+    $('#bill-bonus-used-label').textContent = `خصم نقاط البونص (${totals.pointsUsed} نقطة)`;
+    $('#bill-bonus-used').innerHTML = `<span dir="ltr">-${totals.bonusUsed.toFixed(2)}</span> ج.م.`;
+    $('#bill-total').textContent = fmt(totals.grandTotal);
+    $('#bill-bonus-earn-note').innerHTML = `هتكسب <span dir="ltr">+${totals.earnedPoints}</span> نقطة (تساوي ${fmt(totals.earnedBonusEgp)}) بعد إتمام الطلب!`;
+    $('#btn-place-order').textContent = `تأكيد وإرسال الطلب • ${fmt(totals.grandTotal)}`;
+  }
+
+  function placeOrder() {
+    if (state.cart.length === 0) return;
+    const addr = getSelectedAddress();
+    if (!addr) {
+      openSheet('sheet-address');
+      showToast('من فضلك اختر عنوان التوصيل أولًا');
+      return;
+    }
+
+    const totals = calcCartTotals();
+    const orderNum = `OS-${Math.floor(1000 + Math.random() * 9000)}`;
+    const nowLabel = new Date().toLocaleString('ar-EG', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    const payLabels = {
+      cod: `نقداً عند الاستلام (${state.codChange})`,
+      instapay: `تحويل InstaPay${$('#input-instapay-ref').value ? ` - ${$('#input-instapay-ref').value.trim()}` : ''}`,
+      vfcash: `فودافون كاش${$('#input-vfcash-ref').value ? ` - ${$('#input-vfcash-ref').value.trim()}` : ''}`,
+      card: 'بطاقة ميزة / ائتمان (تجريبي)'
+    };
+
+    // Update customer Bonus Points Wallet
+    if (totals.pointsUsed > 0) {
+      state.bonusPoints = Math.max(0, Math.round(Number(state.bonusPoints || 0) - totals.pointsUsed));
+      state.bonusHistory.unshift({
+        id: uid('bh'),
+        title: `استبدال نقاط في طلب ${orderNum} (خصم ${fmt(totals.bonusUsed)})`,
+        date: nowLabel,
+        points: -totals.pointsUsed
+      });
+    }
+
+    if (totals.earnedPoints > 0) {
+      state.bonusPoints = Math.max(0, Math.round(Number(state.bonusPoints || 0) + totals.earnedPoints));
+      state.bonusHistory.unshift({
+        id: uid('bh'),
+        title: `نقاط طلب ${orderNum}`,
+        date: nowLabel,
+        points: totals.earnedPoints
+      });
+    }
+
+    const order = {
+      id: uid('ord'),
+      code: orderNum,
+      createdAt: nowLabel,
+      statusIndex: 0,
+      paymentLabel: payLabels[state.paymentMethod] || 'نقداً عند الاستلام',
+      address: { ...addr },
+      items: state.cart.map((item) => ({
+        ...item,
+        previewUrl: '' // Keep order history light
+      })),
+      totals
+    };
+
+    state.orders.unshift(order);
+    state.activeOrderId = order.id;
+    state.cart = [];
+    state.appliedCoupon = '';
+    state.useBonus = false;
+    persist();
+    showToast(`تم تسجيل طلبك ${orderNum} وكسبت +${totals.earnedPoints} نقطة!`);
+    showView('tracking');
+  }
+
+  /* ----------------------------------------------------------
+     VIEW 6: ORDER TRACKING & WHATSAPP MESSAGE
+     ---------------------------------------------------------- */
+  function buildWhatsAppUrl(order) {
+    const cfg = state.config;
+    const lines = [
+      `السلام عليكم، طلب طباعة جديد من تطبيق ${cfg.brandName}`,
+      `رقم الطلب: ${order.code}`,
+      `----------------`,
+      `الطلبات:`
+    ];
+
+    order.items.forEach((item, i) => {
+      if (item.type === 'print') {
+        lines.push(
+          `${i + 1}) ${item.name} — ${describePrintOptions(item)} (${
+            item.service === 'passport'
+              ? `${item.copies} مجموعة`
+              : `${item.copies} نسخة × ${item.pages} صفحة`
+          })`
+        );
+        if (item.note) lines.push(`   ملاحظة: ${item.note}`);
+      } else {
+        lines.push(`${i + 1}) ${item.name} × ${item.qty}`);
+      }
+    });
+
+    lines.push(
+      `----------------`,
+      `العنوان: ${order.address.label} - ${order.address.street} ${order.address.details || ''}`,
+      `الموبايل: ${order.address.phone}`,
+      order.address.note ? `ملاحظات المندوب: ${order.address.note}` : '',
+      order.totals.pointsUsed > 0
+        ? `استبدال نقاط البونص: ${order.totals.pointsUsed} نقطة (-${fmt(order.totals.bonusUsed)})`
+        : '',
+      `طريقة الدفع: ${order.paymentLabel}`,
+      `الإجمالي: ${fmt(order.totals.grandTotal)}`,
+      order.totals.earnedPoints > 0
+        ? `النقاط المكتسبة للعميل: +${order.totals.earnedPoints} نقطة (تساوي ${fmt(order.totals.earnedBonusEgp)})`
+        : '',
+      ``,
+      `(سأرسل الملفات الأصلية هنا مباشرة عند الحاجة)`
+    );
+
+    const text = encodeURIComponent(lines.filter(Boolean).join('\n'));
+    const phone = String(cfg.whatsapp || '').replace(/[^\d]/g, '');
+    return `https://wa.me/${phone}?text=${text}`;
+  }
+
+  function renderTracking() {
+    const order = state.orders.find((o) => o.id === state.activeOrderId) || state.orders[0];
+    const container = $('#tracking-content');
+    if (!order) {
+      container.innerHTML = `<div class="panel-card" style="text-align:center;">لا يوجد طلب حالي لعرضه.</div>`;
+      return;
+    }
+
+    const waUrl = buildWhatsAppUrl(order);
+    const earnedPts = Number(order.totals.earnedPoints || 0);
+    const earnedEgp = Number(order.totals.earnedBonusEgp ?? pointsToEgp(earnedPts));
+    container.innerHTML = `
+      <div class="success-hero-card">
+        <div class="success-check-circle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m5 12 5 5L20 7"/>
+          </svg>
+        </div>
+        <h2>تم استلام طلبك بنجاح!</h2>
+        <p>${escapeHtml(state.config.etaText)} • ${escapeHtml(order.createdAt)}</p>
+        <div class="order-code-pill">${escapeHtml(order.code)}</div>
+      </div>
+
+      ${
+        earnedPts > 0
+          ? `<div class="bonus-earn-banner" style="padding:11px 14px; font-size:13px;">
+              <span>🎉 مبروك! كسبت <strong dir="ltr">+${earnedPts}</strong> نقطة (تساوي <strong>${fmt(earnedEgp)}</strong>)</span>
+            </div>`
+          : ''
+      }
+
+      <div class="panel-card">
+        <div class="panel-head">
+          <h3 class="panel-title">حالة الطلب</h3>
+          <button id="btn-sim-next-status" type="button" class="link-dotted" style="color:var(--primary);">تحديث الحالة (تجربة)</button>
+        </div>
+        <div class="timeline">
+          ${STATUS_META.map((st, idx) => {
+            const cls =
+              idx < order.statusIndex
+                ? 'is-done'
+                : idx === order.statusIndex
+                ? 'is-done is-current'
+                : '';
+            return `
+              <div class="timeline-step ${cls}">
+                <div class="timeline-marker">${idx <= order.statusIndex ? '✓' : idx + 1}</div>
+                <div>
+                  <p class="timeline-title">${st.label}</p>
+                  <p class="timeline-sub">${st.sub}</p>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <h3 class="panel-title" style="margin-bottom:8px; font-size:14.5px;">تفاصيل الطلب</h3>
+        ${order.items
+          .map(
+            (item) => `
+          <div class="summary-row" style="align-items:flex-start; gap:8px;">
+            <span style="flex:1;">${escapeHtml(item.name)} <small style="color:var(--text-muted); display:block;">${
+              item.type === 'print' ? escapeHtml(describePrintOptions(item)) : `الكمية: ${item.qty}`
+            }</small></span>
+            <strong>${
+              item.type === 'print'
+                ? fmt(calcPrintItemPrice(item).total)
+                : fmt(item.price * item.qty)
+            }</strong>
+          </div>`
+          )
+          .join('')}
+        <div class="summary-row is-total">
+          <span>الإجمالي (${escapeHtml(order.paymentLabel)})</span>
+          <span>${fmt(order.totals.grandTotal)}</span>
+        </div>
+      </div>
+
+      <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>
+        </svg>
+        <span>إرسال الطلب عبر واتساب للمركز</span>
+      </a>
+
+      <button id="btn-new-order-home" type="button" class="btn-secondary" style="width:100%;">طلب طباعة جديد</button>
+    `;
+
+    $('#btn-sim-next-status')?.addEventListener('click', () => {
+      if (order.statusIndex < STATUS_META.length - 1) {
+        order.statusIndex += 1;
+        persist();
+        renderTracking();
+      } else {
+        showToast('تم توصيل الطلب بالفعل!');
+      }
+    });
+
+    $('#btn-new-order-home')?.addEventListener('click', () => showView('home'));
+  }
+
+  /* ----------------------------------------------------------
+     VIEW 7: MY ORDERS
+     ---------------------------------------------------------- */
+  function renderOrders() {
+    const container = $('#orders-list-container');
+    if (state.orders.length === 0) {
+      container.innerHTML = `
+        <div class="panel-card empty-cart-box">
+          <p>لا توجد طلبات سابقة حتى الآن.</p>
+          <button id="btn-orders-go-home" type="button" class="btn-primary">ابدأ أول طلب</button>
+        </div>`;
+      $('#btn-orders-go-home')?.addEventListener('click', () => showView('home'));
+      return;
+    }
+
+    container.innerHTML = state.orders
+      .map((order) => {
+        const st = STATUS_META[order.statusIndex] || STATUS_META[0];
+        return `
+          <div class="order-card">
+            <div class="order-card-head">
+              <strong style="font-size:14px; direction:ltr;">${escapeHtml(order.code)}</strong>
+              <span class="order-status-badge ${st.cls}">${st.label}</span>
+            </div>
+            <div style="font-size:12px; color:var(--text-secondary);">
+              ${escapeHtml(order.createdAt)} • ${order.items.length} عنصر • ${escapeHtml(order.address.label)}
+            </div>
+            <div class="order-card-head" style="margin-top:4px;">
+              <strong style="font-size:14.5px;">${fmt(order.totals.grandTotal)}</strong>
+              <button type="button" class="link-dotted" style="color:var(--primary);" data-open-order="${order.id}">تتبع وتفاصيل</button>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    container.querySelectorAll('[data-open-order]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeOrderId = btn.dataset.openOrder;
+        showView('tracking');
+      });
+    });
+  }
+
+  /* ----------------------------------------------------------
+     VIEW 8: ADMIN PANEL
+     ---------------------------------------------------------- */
+  function renderAdmin() {
+    $$('.admin-tab').forEach((t) => t.classList.toggle('is-active', t.dataset.adminTab === state.adminTab));
+    $('#admin-tab-orders').hidden = state.adminTab !== 'orders';
+    $('#admin-tab-settings').hidden = state.adminTab !== 'settings';
+
+    if (state.adminTab === 'orders') {
+      const box = $('#admin-tab-orders');
+      if (state.orders.length === 0) {
+        box.innerHTML = `<div class="panel-card empty-cart-box"><p>لا توجد طلبات واردة بعد — نفّذ طلبًا تجريبيًا ليظهر هنا فورًا.</p></div>`;
+        return;
+      }
+      box.innerHTML = state.orders
+        .map((order) => {
+          const st = STATUS_META[order.statusIndex] || STATUS_META[0];
+          return `
+            <div class="order-card" style="margin-bottom:10px;">
+              <div class="order-card-head">
+                <strong style="direction:ltr;">${escapeHtml(order.code)}</strong>
+                <span class="order-status-badge ${st.cls}">${st.label}</span>
+              </div>
+              <div style="font-size:12px; color:var(--text-secondary);">
+                ${escapeHtml(order.address.label)}: ${escapeHtml(order.address.street)} — ${escapeHtml(order.address.phone)}
+              </div>
+              <div style="font-size:12px; color:var(--text-main); font-weight:700;">
+                الإجمالي: ${fmt(order.totals.grandTotal)} • ${escapeHtml(order.paymentLabel)}
+              </div>
+              <div class="chips-row" style="margin-top:4px;">
+                ${STATUS_META.map(
+                  (m, idx) =>
+                    `<button type="button" class="choice-chip ${order.statusIndex === idx ? 'is-selected' : ''}" data-set-order-status="${order.id}" data-status-idx="${idx}">${m.label}</button>`
+                ).join('')}
+              </div>
+            </div>`;
+        })
+        .join('');
+
+      box.querySelectorAll('[data-set-order-status]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ord = state.orders.find((o) => o.id === btn.dataset.setOrderStatus);
+          if (!ord) return;
+          ord.statusIndex = Number(btn.dataset.statusIdx);
+          persist();
+          renderAdmin();
+          showToast(`تم تحديث حالة الطلب ${ord.code}`);
+        });
+      });
+    } else {
+      const c = state.config;
+      $('#admin-tab-settings').innerHTML = `
+        <form id="form-admin-settings" class="panel-card" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="field-group">
+            <label class="field-label">اسم المركز المختصر (يظهر في البانر)</label>
+            <input name="brandName" class="text-input" value="${escapeHtml(c.brandName)}" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label">رقم الواتساب لاستقبال الطلبات (بكود الدولة)</label>
+            <input name="whatsapp" class="text-input" value="${escapeHtml(c.whatsapp)}" style="direction:ltr;" required />
+          </div>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label">سعر الوجه أبيض وأسود</label>
+              <input name="priceBw" type="number" step="0.05" min="0" class="text-input" value="${c.priceBw}" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">سعر الوجه ملوّن</label>
+              <input name="priceColor" type="number" step="0.05" min="0" class="text-input" value="${c.priceColor}" />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label">سعر الورقة وجهين (ج.م.)</label>
+              <input name="priceDoubleSided" type="number" step="0.05" min="0" class="text-input" value="${c.priceDoubleSided ?? 1}" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">إضافة ورق الصور</label>
+              <input name="pricePhotoExtra" type="number" step="0.5" min="0" class="text-input" value="${c.pricePhotoExtra}" />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label">رسوم التوصيل (ج.م.)</label>
+              <input name="deliveryFee" type="number" step="1" min="0" class="text-input" value="${c.deliveryFee}" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">توصيل مجاني فوق (ج.م.)</label>
+              <input name="freeDeliveryThreshold" type="number" step="10" min="0" class="text-input" value="${c.freeDeliveryThreshold}" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label">كود الخصم</label>
+            <input name="couponCode" class="text-input" value="${escapeHtml(c.couponCode)}" style="direction:ltr;" />
+          </div>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label">حساب InstaPay</label>
+              <input name="instapayHandle" class="text-input" value="${escapeHtml(c.instapayHandle)}" style="direction:ltr;" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">رقم فودافون كاش</label>
+              <input name="vfCashNumber" class="text-input" value="${escapeHtml(c.vfCashNumber)}" style="direction:ltr;" />
+            </div>
+          </div>
+          <div style="border-top:1px dashed var(--border); padding-top:10px; margin-top:2px;">
+            <strong style="font-size:13px; color:#b45309; display:block; margin-bottom:8px;">إعدادات نظام النقاط والبونص</strong>
+            <div class="form-grid-2">
+              <div class="field-group">
+                <label class="field-label">نقاط لكل 1 ج.م.</label>
+                <input name="pointsPerEgp" type="number" step="0.5" min="0" class="text-input" value="${c.pointsPerEgp ?? 1}" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">باقة النقاط (مثلاً 1000)</label>
+                <input name="pointsBlockSize" type="number" step="100" min="1" class="text-input" value="${c.pointsBlockSize ?? 1000}" />
+              </div>
+            </div>
+            <div class="form-grid-2" style="margin-top:8px;">
+              <div class="field-group">
+                <label class="field-label">قيمة الباقة (ج.م.)</label>
+                <input name="pointsBlockValueEgp" type="number" step="5" min="0" class="text-input" value="${c.pointsBlockValueEgp ?? 50}" />
+              </div>
+              <div class="field-group" style="justify-content:flex-end;">
+                <button type="button" id="btn-admin-gift-bonus" class="btn-secondary" style="border-color:#fcd34d; background:#fffbeb; color:#b45309; font-size:12px;">+1000 نقطة (50 ج.م.)</button>
+              </div>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <button type="submit" class="btn-primary">حفظ الإعدادات</button>
+            <button type="button" id="btn-reset-settings" class="btn-secondary">إعادة الافتراضي</button>
+          </div>
+        </form>`;
+
+      $('#btn-admin-gift-bonus').addEventListener('click', () => {
+        const giftPts = Math.max(1, Math.round(Number(state.config.pointsBlockSize || 1000)));
+        state.bonusPoints = Math.max(0, Math.round(Number(state.bonusPoints || 0) + giftPts));
+        state.bonusHistory.unshift({
+          id: uid('bh'),
+          title: '🎁 هدية نقاط من إدارة المركز',
+          date: new Date().toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
+          points: giftPts
+        });
+        persist();
+        renderHome();
+        showToast(`تمت إضافة +${giftPts} نقطة • الرصيد الآن ${state.bonusPoints} نقطة (${fmt(pointsToEgp(state.bonusPoints))})`);
+      });
+
+      $('#form-admin-settings').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        state.config = {
+          ...state.config,
+          brandName: String(fd.get('brandName')).trim() || DEFAULT_CONFIG.brandName,
+          fullName: `${String(fd.get('brandName')).trim() || DEFAULT_CONFIG.brandName} للطباعة والتصوير`,
+          whatsapp: String(fd.get('whatsapp')).trim() || DEFAULT_CONFIG.whatsapp,
+          priceBw: Number(fd.get('priceBw')) || 0,
+          priceColor: Number(fd.get('priceColor')) || 0,
+          priceDoubleSided: Number(fd.get('priceDoubleSided')) || 0,
+          pricePhotoExtra: Number(fd.get('pricePhotoExtra')) || 0,
+          deliveryFee: Number(fd.get('deliveryFee')) || 0,
+          freeDeliveryThreshold: Number(fd.get('freeDeliveryThreshold')) || 0,
+          couponCode: String(fd.get('couponCode')).trim().toUpperCase(),
+          instapayHandle: String(fd.get('instapayHandle')).trim(),
+          vfCashNumber: String(fd.get('vfCashNumber')).trim(),
+          pointsPerEgp: Math.max(0, Number(fd.get('pointsPerEgp')) || 0),
+          pointsBlockSize: Math.max(1, Number(fd.get('pointsBlockSize')) || 1000),
+          pointsBlockValueEgp: Math.max(0, Number(fd.get('pointsBlockValueEgp')) || 0)
+        };
+        persist();
+        renderHome();
+        showToast('تم حفظ أسعار وإعدادات المركز!');
+      });
+
+      $('#btn-reset-settings').addEventListener('click', () => {
+        state.config = { ...DEFAULT_CONFIG };
+        persist();
+        renderAdmin();
+        showToast('تمت استعادة الإعدادات الافتراضية');
+      });
+    }
+  }
+
+  /* ----------------------------------------------------------
+     Event Binding
+     ---------------------------------------------------------- */
+  let appendMode = false;
+
+  function bindEvents() {
+    // Home service cards
+    $('#card-service-docs').addEventListener('click', () => {
+      state.activeService = 'docs';
+      appendMode = false;
+      openSheet('sheet-upload');
+    });
+    $('#card-service-passport').addEventListener('click', () => {
+      state.activeService = 'passport';
+      appendMode = false;
+      openSheet('sheet-upload');
+    });
+
+    // Home header & search
+    $('#btn-toggle-search').addEventListener('click', () => {
+      const bar = $('#hero-search-bar');
+      bar.classList.toggle('is-open');
+      if (bar.classList.contains('is-open')) $('#input-faq-search').focus();
+    });
+    $('#input-faq-search').addEventListener('input', (e) => renderFaq(e.target.value));
+
+    $('#btn-open-orders').addEventListener('click', () => showView('orders'));
+    $('#btn-open-bonus-sheet').addEventListener('click', () => openSheet('sheet-bonus'));
+    $('#btn-footer-orders').addEventListener('click', () => showView('orders'));
+    $('#btn-open-admin').addEventListener('click', () => showView('admin'));
+    $('#btn-footer-admin').addEventListener('click', () => showView('admin'));
+    $('#btn-footer-whatsapp').addEventListener('click', () => {
+      const phone = String(state.config.whatsapp || '').replace(/[^\d]/g, '');
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(`السلام عليكم، أستفسر عن خدمات الطباعة والتوصيل في ${state.config.brandName}.`)}`, '_blank', 'noopener');
+    });
+    $('#btn-jump-cart').addEventListener('click', () => showView('cart'));
+
+    // Close bottom sheets
+    $$('[data-close-sheet]').forEach((btn) => {
+      btn.addEventListener('click', () => closeSheet(btn.dataset.closeSheet));
+    });
+    $$('.sheet-backdrop').forEach((bd) => {
+      bd.addEventListener('click', (e) => {
+        if (e.target === bd) closeSheet(bd.id);
+      });
+    });
+
+    // File Picker options
+    $('#btn-pick-camera').addEventListener('click', () => $('#input-camera').click());
+    $('#btn-pick-image').addEventListener('click', () => $('#input-image').click());
+    $('#btn-pick-doc').addEventListener('click', () => $('#input-doc').click());
+    $('#btn-try-demo-file').addEventListener('click', addDemoFile);
+
+    $('#input-camera').addEventListener('change', (e) => {
+      handleFilesSelected(e.target.files, appendMode);
+      e.target.value = '';
+    });
+    $('#input-image').addEventListener('change', (e) => {
+      handleFilesSelected(e.target.files, appendMode);
+      e.target.value = '';
+    });
+    $('#input-doc').addEventListener('change', (e) => {
+      handleFilesSelected(e.target.files, appendMode);
+      e.target.value = '';
+    });
+
+    // Cancel upload
+    $('#btn-cancel-upload').addEventListener('click', () => {
+      state.uploadCancelled = true;
+      showView(appendMode && state.draftFiles.length > 0 ? 'details' : 'home');
+    });
+
+    // Details navigation & actions
+    $('#btn-details-back').addEventListener('click', () => {
+      if (state.editingCartItemId) {
+        state.editingCartItemId = null;
+        showView('cart');
+      } else {
+        showView('home');
+      }
+    });
+    $('#btn-details-add-more').addEventListener('click', () => {
+      appendMode = true;
+      openSheet('sheet-upload');
+    });
+
+    $('#btn-prev-file').addEventListener('click', () => {
+      if (state.activeDraftIndex > 0) {
+        state.activeDraftIndex -= 1;
+        renderDetails();
+      }
+    });
+    $('#btn-next-file').addEventListener('click', () => {
+      if (state.activeDraftIndex < state.draftFiles.length - 1) {
+        state.activeDraftIndex += 1;
+        renderDetails();
+      }
+    });
+
+    $('#btn-delete-current-file').addEventListener('click', () => {
+      if (state.editingCartItemId) {
+        state.cart = state.cart.filter((i) => i.id !== state.editingCartItemId);
+        state.editingCartItemId = null;
+        persist();
+        showView('cart');
+        showToast('تم حذف الملف من السلة');
+        return;
+      }
+      state.draftFiles.splice(state.activeDraftIndex, 1);
+      if (state.draftFiles.length === 0) {
+        showView('home');
+        showToast('تم حذف الملف');
+      } else {
+        state.activeDraftIndex = Math.min(state.activeDraftIndex, state.draftFiles.length - 1);
+        renderDetails();
+      }
+    });
+
+    // Copies & pages steppers
+    $('#btn-copies-plus').addEventListener('click', () => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      d.copies = Math.min(99, d.copies + 1);
+      renderDetails();
+    });
+    $('#btn-copies-minus').addEventListener('click', () => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      d.copies = Math.max(1, d.copies - 1);
+      renderDetails();
+    });
+    $('#btn-pages-plus').addEventListener('click', () => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      d.pages = Math.min(500, d.pages + 1);
+      renderDetails();
+    });
+    $('#btn-pages-minus').addEventListener('click', () => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      d.pages = Math.max(1, d.pages - 1);
+      renderDetails();
+    });
+    $('#input-doc-pages').addEventListener('input', (e) => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      d.pages = Math.max(1, Math.min(500, parseInt(e.target.value, 10) || 1));
+      renderDetails();
+    });
+
+    // Option Cards & Finishing Chips
+    $$('#view-details [data-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = state.draftFiles[state.activeDraftIndex];
+        if (!d) return;
+        const opt = btn.dataset.opt;
+        const val = opt === 'passportPack' ? Number(btn.dataset.val) : btn.dataset.val;
+        d[opt] = val;
+        renderDetails();
+      });
+    });
+
+    $('#input-print-note').addEventListener('input', (e) => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (d) d.note = e.target.value;
+    });
+
+    $('#btn-add-to-cart').addEventListener('click', commitDraftToCart);
+
+    // Cart
+    $('#btn-cart-back').addEventListener('click', () => showView('home'));
+    $('#btn-cart-home').addEventListener('click', () => {
+      state.activeService = 'docs';
+      appendMode = false;
+      openSheet('sheet-upload');
+    });
+    $('#btn-cart-add-more-docs').addEventListener('click', () => {
+      state.activeService = 'docs';
+      appendMode = false;
+      openSheet('sheet-upload');
+    });
+    $('#btn-clear-cart').addEventListener('click', () => {
+      if (state.cart.length === 0) return;
+      state.cart = [];
+      state.appliedCoupon = '';
+      persist();
+      renderCart();
+      showToast('تم تفريغ العربة');
+    });
+    $('#btn-apply-coupon').addEventListener('click', () => {
+      const code = $('#input-coupon').value.trim().toUpperCase();
+      if (!code) {
+        state.appliedCoupon = '';
+        persist();
+        renderCart();
+        return;
+      }
+      if (code === state.config.couponCode.toUpperCase()) {
+        state.appliedCoupon = code;
+        persist();
+        renderCart();
+        showToast(`مبروك! تم خصم ${state.config.couponPercent}%`);
+      } else {
+        showToast('كود الخصم غير صحيح');
+      }
+    });
+    $('#btn-open-address-sheet').addEventListener('click', () => openSheet('sheet-address'));
+    $('#btn-go-payment').addEventListener('click', () => {
+      if (state.cart.length > 0) showView('payment');
+    });
+
+    // Add Address Form
+    $('#form-add-address').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const addr = {
+        id: uid('addr'),
+        label: $('#addr-label').value.trim() || 'عنوان جديد',
+        phone: $('#addr-phone').value.trim(),
+        street: $('#addr-street').value.trim(),
+        details: $('#addr-details').value.trim(),
+        note: $('#addr-note').value.trim()
+      };
+      state.addresses.unshift(addr);
+      state.selectedAddressId = addr.id;
+      persist();
+      e.target.reset();
+      closeSheet('sheet-address');
+      renderCart();
+      showToast('تم حفظ العنوان الجديد');
+    });
+
+    // Payment Options
+    $('#btn-payment-back').addEventListener('click', () => showView('cart'));
+    $$('#view-payment [data-pay]').forEach((row) => {
+      row.addEventListener('click', () => {
+        state.paymentMethod = row.dataset.pay;
+        renderPayment();
+      });
+    });
+    $$('#cod-change-chips .choice-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.codChange = chip.dataset.change;
+        $$('#cod-change-chips .choice-chip').forEach((c) =>
+          c.classList.toggle('is-selected', c === chip)
+        );
+      });
+    });
+    $$('[data-copy-target]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const txt = document.getElementById(btn.dataset.copyTarget)?.textContent || '';
+        try {
+          await navigator.clipboard.writeText(txt);
+          showToast('تم النسخ بنجاح');
+        } catch {
+          showToast(txt);
+        }
+      });
+    });
+    $('#btn-add-card-demo').addEventListener('click', () => {
+      showToast('إضافة البطاقات تتفعل بعد ربط بوابة دفع (Paymob/Fawry)');
+    });
+    $('#toggle-use-bonus').addEventListener('change', (e) => {
+      state.useBonus = Boolean(e.target.checked);
+      renderPayment();
+    });
+    $('#btn-place-order').addEventListener('click', placeOrder);
+
+    // Tracking / Orders / Admin Back Buttons
+    $('#btn-tracking-home').addEventListener('click', () => showView('home'));
+    $('#btn-tracking-orders').addEventListener('click', () => showView('orders'));
+    $('#btn-orders-back').addEventListener('click', () => showView('home'));
+    $('#btn-admin-back').addEventListener('click', () => showView('home'));
+
+    $$('.admin-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        state.adminTab = tab.dataset.adminTab;
+        renderAdmin();
+      });
+    });
+  }
+
+  // Register Service Worker if supported
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  // Initialize
+  bindEvents();
+  renderHome();
+})();

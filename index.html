@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#CBEAFB" />
+  <meta name="description" content="تطبيق توصيل المستندات والطباعة السريعة الخاص بمركز أسامة للطباعة والتصوير. اطبع مستنداتك وصورك وصور جواز السفر واستلمها حتى باب منزلك." />
+  <title>مركز أسامة للطباعة والتصوير — توصيل المستندات</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=8" />
+</head>
+<body>
+  <div class="app-stage">
+    <div class="app-shell" id="app-shell">
+
+      <!-- Hidden Real File Inputs -->
+      <input id="input-camera" type="file" accept="image/*" capture="environment" class="sr-only" />
+      <input id="input-image" type="file" accept="image/*,.jpg,.jpeg,.jfif,.pjpeg,.pjp,.png,.webp,.heic,.heif,.bmp,.gif,.tif,.tiff,.avif,.svg,.ico,.dng,.raw" multiple class="sr-only" />
+      <input id="input-doc" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.rtf,.odt,.ods,.odp,.csv,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation" multiple class="sr-only" />
+
+      <!-- ============================================================
+           VIEW 1: HOME
+           ============================================================ -->
+      <main id="view-home" class="view view-home is-active">
+        <header class="hero-header">
+          <div class="hero-topbar">
+            <div class="hero-actions">
+              <button id="btn-open-orders" class="icon-circle-btn" type="button" aria-label="طلباتي" title="طلباتي">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+                  <rect x="9" y="3" width="6" height="4" rx="1"/>
+                  <path d="M9 12h6M9 16h4"/>
+                </svg>
+                <span id="orders-count-dot" class="icon-badge-dot" hidden>0</span>
+              </button>
+              <button id="btn-open-admin" class="icon-circle-btn" type="button" aria-label="لوحة المركز" title="لوحة إدارة المركز">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="delivery-chip">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 7v5l3 2"/>
+              </svg>
+              <span id="hero-eta-text">توصيل خلال 30 دقيقة</span>
+            </div>
+
+            <button id="btn-toggle-search" class="icon-circle-btn" type="button" aria-label="بحث" title="ابحث في الخدمات والأسئلة">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="m20 20-3.5-3.5"/>
+              </svg>
+            </button>
+          </div>
+
+          <div id="hero-search-bar" class="hero-search-bar">
+            <div class="hero-search-input-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="m20 20-3.5-3.5"/>
+              </svg>
+              <input id="input-faq-search" type="search" placeholder="ابحث عن: PDF، الأسعار، التوصيل، جواز السفر..." />
+            </div>
+          </div>
+
+          <div class="hero-visual">
+            <img src="assets/hero-printer.webp" alt="طابعة مركز أسامة للطباعة والتصوير" class="hero-printer-img" />
+            <div class="hero-brand-overlay">
+              <img src="assets/osama-logo.webp" alt="شعار مركز أسامة" class="hero-logo-float" />
+              <h1 class="hero-title-sticker">طباعة</h1>
+              <span class="hero-sub-word">مع</span>
+              <div class="hero-brand-pill">
+                <span id="hero-brand-name">مركز أسامة</span>
+              </div>
+              <span class="hero-brand-sub">للطباعة والتصوير وتوصيل المستندات</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- Service Cards -->
+        <section class="services-section" aria-label="خدمات الطباعة">
+          <div class="services-grid">
+            <button id="card-service-docs" class="service-card" type="button">
+              <div class="service-card-body">
+                <h2 class="service-title">مستندات وصور</h2>
+                <p class="service-meta">المقاس: A4 (21 × 29.7 سم)</p>
+                <p class="service-meta">طباعة وجه واحد أو وجهين</p>
+                <p class="service-price-line" id="home-docs-price">ابتداءً من 0.65 ج.م./صفحة</p>
+              </div>
+              <div class="service-card-footer">
+                <img src="assets/docs-card.webp" alt="مستندات وصور" class="service-art" />
+                <span class="service-arrow-btn" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 12H5M11 6l-6 6 6 6"/>
+                  </svg>
+                </span>
+              </div>
+            </button>
+
+            <button id="card-service-passport" class="service-card" type="button">
+              <span class="service-ribbon">جديد</span>
+              <div class="service-card-body">
+                <h2 class="service-title">صور جواز السفر</h2>
+                <p class="service-meta">المقاس: 40 × 60 مم</p>
+                <p class="service-meta">مجموعات من 4، 8، 16</p>
+                <p class="service-price-line" id="home-passport-price">ابتداءً من 25 ج.م./مجموعة</p>
+              </div>
+              <div class="service-card-footer">
+                <img src="assets/passport-card.webp" alt="صور جواز السفر" class="service-art" />
+                <span class="service-arrow-btn" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 12H5M11 6l-6 6 6 6"/>
+                  </svg>
+                </span>
+              </div>
+            </button>
+          </div>
+
+          <!-- Loyalty Bonus Wallet Strip -->
+          <button id="btn-open-bonus-sheet" class="bonus-strip-card" type="button">
+            <div class="bonus-strip-right">
+              <span class="bonus-gift-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="8" width="18" height="4" rx="1"/>
+                  <path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/>
+                  <path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>
+                </svg>
+              </span>
+              <div>
+                <p class="bonus-strip-title">نقاط وبونص مركز أسامة</p>
+                <p class="bonus-strip-sub" id="home-bonus-sub">كل 1000 ج.م. = 1000 نقطة • الـ 1000 نقطة بـ 50 ج.م.</p>
+              </div>
+            </div>
+            <span class="bonus-balance-pill" id="home-bonus-balance">0 نقطة</span>
+          </button>
+        </section>
+
+        <!-- Trust Commitments -->
+        <section class="trust-section" aria-label="التزام مركز أسامة">
+          <h3 class="trust-heading" id="trust-heading-text">التزام مركز أسامة للطباعة</h3>
+          <div class="trust-grid">
+            <div class="trust-item">
+              <span class="trust-icon-wrap" style="background: #fff0f5;">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <path d="M9 11h14l-1.2 15a2 2 0 0 1-2 1.8h-7.6a2 2 0 0 1-2-1.8L9 11Z" fill="#ff3b7c"/>
+                  <path d="M7 9h18M12 9V6.5a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 1 20 6.5V9" stroke="#e11d64" stroke-width="2.4" stroke-linecap="round"/>
+                  <path d="m12.8 19.2 2.2 2.2 4.4-4.4" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span class="trust-label">حذف تلقائي بعد الطباعة</span>
+            </div>
+
+            <div class="trust-item">
+              <span class="trust-icon-wrap" style="background: #e6f6ff;">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <rect x="7" y="13" width="18" height="14" rx="4" fill="#22a6f2"/>
+                  <path d="M11 13v-3a5 5 0 0 1 10 0v3" stroke="#0d85cc" stroke-width="2.6" stroke-linecap="round"/>
+                  <circle cx="16" cy="20" r="2.2" fill="#fff"/>
+                  <path d="M16 21.8v2.2" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </span>
+              <span class="trust-label">تشفير كامل وخصوصية تامة</span>
+            </div>
+
+            <div class="trust-item">
+              <span class="trust-icon-wrap" style="background: #fff9db;">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <path d="M16 4 6.5 8v7.6c0 6.2 4.1 11.4 9.5 12.9 5.4-1.5 9.5-6.7 9.5-12.9V8L16 4Z" fill="#ffd02b"/>
+                  <path d="M16 6.8 9 9.7v5.7c0 4.6 3 8.5 7 9.8 4-1.3 7-5.2 7-9.8V9.7L16 6.8Z" fill="#f5b800"/>
+                  <path d="m12.3 16.4 2.5 2.5 5-5.2" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span class="trust-label">الطباعة داخل المركز مباشرة</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Wave Divider -->
+        <svg class="wave-divider" viewBox="0 0 440 28" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0,14 C55,2 110,26 165,14 C220,2 275,26 330,14 C385,2 415,20 440,14 L440,28 L0,28 Z" fill="#b7e2fa"></path>
+        </svg>
+
+        <!-- FAQ Section -->
+        <section class="faq-section" aria-label="الأسئلة الشائعة">
+          <h3 class="faq-title">الأسئلة الشائعة</h3>
+          <div id="faq-list" class="faq-card"></div>
+
+          <footer class="home-footer">
+            <img src="assets/osama-logo.webp" alt="شعار مركز أسامة" class="footer-logo-img" />
+            <div class="home-footer-brand" id="footer-brand-line">مركز أسامة للطباعة والتصوير</div>
+            <div class="home-footer-links">
+              <button id="btn-footer-whatsapp" class="footer-pill-btn" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>
+                </svg>
+                <span>تواصل واتساب</span>
+              </button>
+              <button id="btn-footer-orders" class="footer-pill-btn" type="button">
+                <span>طلباتي السابقة</span>
+              </button>
+              <button id="btn-footer-admin" class="footer-pill-btn" type="button">
+                <span>لوحة المركز</span>
+              </button>
+            </div>
+          </footer>
+        </section>
+
+        <!-- Floating Jump-to-Cart Bar -->
+        <div id="floating-cart-bar" class="floating-cart-bar">
+          <button id="btn-jump-cart" class="floating-cart-btn" type="button">
+            <span class="floating-cart-count">
+              <span id="floating-cart-count-badge" class="floating-cart-badge">1</span>
+              <span>عرض السلة</span>
+            </span>
+            <span id="floating-cart-total">0.00 ج.م.</span>
+          </button>
+        </div>
+      </main>
+
+      <!-- ============================================================
+           VIEW 2: UPLOADING PROGRESS
+           ============================================================ -->
+      <section id="view-uploading" class="view view-uploading" aria-live="polite">
+        <div></div>
+        <div class="upload-center">
+          <div class="upload-doc-bubble">
+            <svg viewBox="0 0 48 48" fill="none">
+              <path d="M12 8a4 4 0 0 1 4-4h14l10 10v26a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V8Z" fill="#ffffff" stroke="#b9dff5" stroke-width="2"/>
+              <path d="M30 4v8a2 2 0 0 0 2 2h8" fill="#d9f0fc"/>
+              <rect x="18" y="26" width="12" height="3.2" rx="1.6" fill="#9bc0d6"/>
+              <rect x="18" y="32" width="8.5" height="3.2" rx="1.6" fill="#b9d4e4"/>
+            </svg>
+          </div>
+          <p id="upload-percent-text" class="upload-percent-text">0% تمت الإضافة</p>
+          <div class="upload-track">
+            <div id="upload-fill-bar" class="upload-fill"></div>
+          </div>
+          <div id="upload-file-caption" class="upload-file-caption">جاري تجهيز الملفات للطباعة...</div>
+        </div>
+        <button id="btn-cancel-upload" class="upload-cancel-btn" type="button">إلغاء الإضافة</button>
+      </section>
+
+      <!-- ============================================================
+           VIEW 3: PRINT DETAILS / CONFIGURATION
+           ============================================================ -->
+      <section id="view-details" class="view view-details">
+        <header class="topbar">
+          <div class="topbar-right">
+            <button id="btn-details-back" class="back-btn" type="button" aria-label="رجوع">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m9 18 6-6-6-6"/>
+              </svg>
+            </button>
+            <h2 id="details-header-title" class="topbar-title">تفاصيل الطباعة</h2>
+          </div>
+          <button id="btn-details-add-more" class="add-files-pill" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            <span>إضافة ملفات</span>
+          </button>
+        </header>
+
+        <div class="details-scroll">
+          <!-- File Preview Stage -->
+          <div class="preview-stage">
+            <div class="preview-carousel-row">
+              <button id="btn-prev-file" class="carousel-nav-btn" type="button" aria-label="الملف السابق">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m9 18 6-6-6-6"/>
+                </svg>
+              </button>
+
+              <div id="preview-card" class="preview-card">
+                <button id="btn-delete-current-file" class="preview-delete-btn" type="button" aria-label="حذف الملف">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>
+                  </svg>
+                </button>
+                <div id="preview-media-area" class="preview-media-area"></div>
+                <div id="preview-pill-caption" class="preview-pill-caption">file.pdf • الصفحة 1 من 1</div>
+              </div>
+
+              <button id="btn-next-file" class="carousel-nav-btn" type="button" aria-label="الملف التالي">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m15 18-6-6 6-6"/>
+                </svg>
+              </button>
+            </div>
+            <div id="preview-dots" class="preview-dots"></div>
+          </div>
+
+          <!-- Configuration Sheet -->
+          <div class="config-sheet">
+            <!-- Copies -->
+            <div class="copies-row">
+              <div>
+                <h3 class="config-label" id="copies-label">عدد النسخ</h3>
+                <p class="config-sublabel" id="copies-sublabel">صفحة 1 × 1</p>
+              </div>
+              <div class="stepper">
+                <button id="btn-copies-plus" class="stepper-btn" type="button" aria-label="زيادة النسخ">+</button>
+                <span id="copies-val" class="stepper-val">1</span>
+                <button id="btn-copies-minus" class="stepper-btn" type="button" aria-label="تقليل النسخ">−</button>
+              </div>
+            </div>
+
+            <!-- Page count override for docs -->
+            <div id="doc-pages-adjust-row" class="page-count-adjust">
+              <span>عدد صفحات الملف (عدّله لو حابب):</span>
+              <div class="mini-stepper">
+                <button id="btn-pages-plus" type="button" aria-label="زيادة عدد الصفحات">+</button>
+                <input id="input-doc-pages" type="number" min="1" max="500" value="1" aria-label="عدد الصفحات" />
+                <button id="btn-pages-minus" type="button" aria-label="تقليل عدد الصفحات">−</button>
+              </div>
+            </div>
+
+            <!-- Document Print Options -->
+            <div id="docs-options-block" style="display:flex; flex-direction:column; gap:16px;">
+              <!-- Color Mode -->
+              <div class="option-group">
+                <h3 class="config-label">نمط الألوان</h3>
+                <div class="option-grid-2">
+                  <button type="button" class="option-card is-selected" data-opt="colorMode" data-val="bw">
+                    <div class="option-card-text">
+                      <span class="option-card-title">أبيض وأسود</span>
+                      <span class="option-card-sub" id="price-lbl-bw">0.65 ج.م./صفحة</span>
+                    </div>
+                    <span class="option-card-icon" style="background:#f1f3f7;">
+                      <svg viewBox="0 0 28 28" fill="none">
+                        <rect x="3" y="4" width="22" height="20" rx="4" fill="#d9dfe8"/>
+                        <circle cx="9.5" cy="10" r="2.2" fill="#fff"/>
+                        <path d="m4 21 6.5-6.5 4.2 4.2 3.3-3.3 6 5.6H4Z" fill="#7c8799"/>
+                      </svg>
+                    </span>
+                  </button>
+
+                  <button type="button" class="option-card" data-opt="colorMode" data-val="color">
+                    <div class="option-card-text">
+                      <span class="option-card-title">ملوّن</span>
+                      <span class="option-card-sub" id="price-lbl-color">0.65 ج.م./صفحة</span>
+                    </div>
+                    <span class="option-card-icon" style="background:#e0f2fe;">
+                      <svg viewBox="0 0 28 28" fill="none">
+                        <rect x="3" y="4" width="22" height="20" rx="4" fill="#38bdf8"/>
+                        <circle cx="9.5" cy="10" r="2.4" fill="#facc15"/>
+                        <path d="m3 21 7-7 4 4 4-4 7 7v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1Z" fill="#ec4899"/>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Sides -->
+              <div class="option-group">
+                <h3 class="config-label">جوانب الطباعة</h3>
+                <div class="option-grid-2">
+                  <button type="button" class="option-card is-selected" data-opt="sides" data-val="single">
+                    <div class="option-card-text">
+                      <span class="option-card-title">وجه واحد</span>
+                      <span class="option-card-sub">مناسب للملفات الرسمية</span>
+                    </div>
+                    <span class="option-card-icon" style="background:#eef2ff;">
+                      <svg viewBox="0 0 28 28" fill="none">
+                        <rect x="7" y="4" width="14" height="20" rx="2.5" fill="#fff" stroke="#64748b" stroke-width="1.8"/>
+                        <path d="M10.5 9h7M10.5 13h7M10.5 17h4" stroke="#3b82f6" stroke-width="1.8" stroke-linecap="round"/>
+                      </svg>
+                    </span>
+                  </button>
+
+                  <button type="button" class="option-card" data-opt="sides" data-val="double">
+                    <span class="option-tag-badge" id="price-lbl-double">1.00 ج.م.</span>
+                    <div class="option-card-text">
+                      <span class="option-card-title">وجهين</span>
+                      <span class="option-card-sub">ورقة وش وظهر</span>
+                    </div>
+                    <span class="option-card-icon" style="background:#ecfdf5;">
+                      <svg viewBox="0 0 28 28" fill="none">
+                        <rect x="4.5" y="5.5" width="12" height="17" rx="2" fill="#d1fae5" stroke="#10b981" stroke-width="1.6"/>
+                        <rect x="11.5" y="3.5" width="12" height="17" rx="2" fill="#fff" stroke="#059669" stroke-width="1.8"/>
+                        <path d="M14.5 9h6M14.5 13h6" stroke="#059669" stroke-width="1.7" stroke-linecap="round"/>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Orientation -->
+              <div class="option-group">
+                <h3 class="config-label">اتجاه الطباعة</h3>
+                <div class="option-grid-2">
+                  <button type="button" class="option-card is-selected" data-opt="orientation" data-val="portrait">
+                    <div class="option-card-text">
+                      <span class="option-card-title">عمودي</span>
+                      <span class="option-card-sub">A4 (21 × 29.7 سم)</span>
+                    </div>
+                    <span class="option-card-icon" style="background:#e0f2fe;">
+                      <svg viewBox="0 0 28 28" fill="none">
+                        <rect x="7" y="3" width="14" height="22" rx="2.5" fill="#38bdf8"/>
+                        <path d="M10.5 9h7M10.5 13h7M10.5 17h4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+                      </svg>
+                    </span>
+                  </button>
+
+                  <button type="button" class="option-card" data-opt="orientation" data-val="landscape">
+                    <div class="option-card-text">
+                      <span class="option-card-title">أفقي</span>
+                      <span class="option-card-sub">A4 (29.7 × 21 سم)</span>
+                    </div>
+                    <span class="option-card-icon" style="background:#e0f2fe;">
+                      <svg viewBox="0 0 28 28" fill="none">
+                        <rect x="3" y="7" width="22" height="14" rx="2.5" fill="#38bdf8"/>
+                        <path d="M7 11h14M7 15h9" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Paper Quality -->
+              <div class="option-group">
+                <h3 class="config-label">جودة الورق</h3>
+                <div class="option-grid-2">
+                  <button type="button" class="option-card is-selected" data-opt="paperQuality" data-val="standard">
+                    <div class="option-card-text">
+                      <span class="option-card-title">قياسي</span>
+                      <span class="option-card-sub">الأفضل للمستندات</span>
+                    </div>
+                    <span class="option-card-icon" style="background:#ffe4ec;">
+                      <svg viewBox="0 0 28 28" fill="none">
+                        <rect x="6.5" y="4" width="15" height="20" rx="2.5" fill="#f43f7b"/>
+                        <path d="M10 10h8M10 14h8M10 18h5" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>
+                      </svg>
+                    </span>
+                  </button>
+
+                  <button type="button" class="option-card" data-opt="paperQuality" data-val="photo">
+                    <div class="option-card-text">
+                      <span class="option-card-title">طباعة الصور</span>
+                      <span class="option-card-sub" id="price-lbl-photo">+3.00 ج.م./صفحة</span>
+                    </div>
+                    <span class="option-card-icon" style="background:#fce7f3;">
+                      <svg viewBox="0 0 28 28" fill="none">
+                        <rect x="6.5" y="4" width="15" height="20" rx="2.5" fill="url(#gPhoto)"/>
+                        <path d="m11 10 .8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="#fff"/>
+                        <defs><linearGradient id="gPhoto" x1="6" y1="4" x2="22" y2="24"><stop stop-color="#f472b6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Finishing -->
+              <div class="option-group">
+                <h3 class="config-label">التشطيب والتجليد</h3>
+                <div class="chips-row" id="finishing-chips">
+                  <button type="button" class="choice-chip is-selected" data-opt="finishing" data-val="none">بدون</button>
+                  <button type="button" class="choice-chip" data-opt="finishing" data-val="staple">تدبيس (+2 ج.م.)</button>
+                  <button type="button" class="choice-chip" data-opt="finishing" data-val="spiral">سلك حلزوني (+15 ج.م.)</button>
+                  <button type="button" class="choice-chip" data-opt="finishing" data-val="folder">ملف بلاستيك (+5 ج.م.)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Passport Photo Options -->
+            <div id="passport-options-block" style="display:none; flex-direction:column; gap:16px;">
+              <div class="option-group">
+                <h3 class="config-label">عدد الصور في المجموعة</h3>
+                <div class="option-grid-3">
+                  <button type="button" class="option-card is-vertical is-selected" data-opt="passportPack" data-val="4">
+                    <span class="option-card-title">4 صور</span>
+                    <span class="option-card-sub" id="price-lbl-p4">25 ج.م.</span>
+                  </button>
+                  <button type="button" class="option-card is-vertical" data-opt="passportPack" data-val="8">
+                    <span class="option-card-title">8 صور</span>
+                    <span class="option-card-sub" id="price-lbl-p8">40 ج.م.</span>
+                  </button>
+                  <button type="button" class="option-card is-vertical" data-opt="passportPack" data-val="16">
+                    <span class="option-tag-badge">الأوفر</span>
+                    <span class="option-card-title">16 صورة</span>
+                    <span class="option-card-sub" id="price-lbl-p16">65 ج.م.</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="option-group">
+                <h3 class="config-label">لون خلفية الصورة</h3>
+                <div class="option-grid-3">
+                  <button type="button" class="option-card is-vertical is-selected" data-opt="passportBg" data-val="white">
+                    <span class="swatch-circle swatch-white"></span>
+                    <span class="option-card-title">أبيض</span>
+                  </button>
+                  <button type="button" class="option-card is-vertical" data-opt="passportBg" data-val="blue">
+                    <span class="swatch-circle swatch-blue"></span>
+                    <span class="option-card-title">أزرق فاتح</span>
+                  </button>
+                  <button type="button" class="option-card is-vertical" data-opt="passportBg" data-val="original">
+                    <span class="swatch-circle swatch-orig"></span>
+                    <span class="option-card-title">الأصلي</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="option-group">
+                <h3 class="config-label">نوع ورق الصور</h3>
+                <div class="option-grid-2">
+                  <button type="button" class="option-card is-selected" data-opt="passportFinish" data-val="matte">
+                    <div class="option-card-text">
+                      <span class="option-card-title">مطفي (Matte)</span>
+                      <span class="option-card-sub">الأكثر طلباً للجوازات</span>
+                    </div>
+                  </button>
+                  <button type="button" class="option-card" data-opt="passportFinish" data-val="glossy">
+                    <div class="option-card-text">
+                      <span class="option-card-title">لامع (Glossy)</span>
+                      <span class="option-card-sub">ألوان مشرقة وواضحة</span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Print Notes -->
+            <div class="option-group">
+              <h3 class="config-label">ملاحظات للطباعة (اختياري)</h3>
+              <input id="input-print-note" type="text" class="text-input" placeholder="مثال: اطبع من صفحة 2 إلى 10 فقط أو قصّ الحواف" />
+            </div>
+          </div>
+        </div>
+
+        <footer class="sticky-bottom-bar">
+          <div class="details-bottom-flex">
+            <div class="bottom-total-info">
+              <span id="details-total-price" class="bottom-total-price">0.00 ج.م.</span>
+              <span id="details-total-sub" class="bottom-total-sub">1 مستند، 1 صفحة</span>
+            </div>
+            <button id="btn-add-to-cart" class="btn-primary" type="button" style="min-width: 170px;">أضف للسلة</button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- ============================================================
+           VIEW 4: CART & STATIONERY UPSELL
+           ============================================================ -->
+      <section id="view-cart" class="view view-cart">
+        <header class="topbar">
+          <button id="btn-cart-back" class="back-btn" type="button" aria-label="رجوع">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m9 18 6-6-6-6"/>
+            </svg>
+          </button>
+
+          <div class="cart-header-brand">
+            <div class="cart-brand-badge" style="gap:7px;">
+              <img src="assets/osama-logo.webp" alt="شعار مركز أسامة" class="cart-logo-img" />
+              <strong>مركز أسامة</strong>
+              <span>طباعة</span>
+            </div>
+            <div class="cart-eta-tiny" id="cart-eta-label">توصيل سريع خلال 30 دقيقة</div>
+          </div>
+
+          <button id="btn-cart-home" class="icon-circle-btn" type="button" aria-label="الرئيسية" title="إضافة مستندات أخرى">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+        </header>
+
+        <div class="cart-scroll">
+          <!-- Savings Banner -->
+          <div id="cart-savings-banner" class="savings-banner" hidden>
+            <span>توفيرك على هذا الطلب!</span>
+            <span id="cart-savings-val" class="savings-pill">0 ج.م.</span>
+          </div>
+
+          <!-- Earn Bonus Preview -->
+          <div id="cart-bonus-earn-banner" class="bonus-earn-banner" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2Z"/>
+            </svg>
+            <span id="cart-bonus-earn-text">هتكسب 0 نقطة على الطلب ده!</span>
+          </div>
+
+          <!-- Cart Items -->
+          <div class="panel-card">
+            <div class="panel-head">
+              <h2 class="panel-title">سلتك</h2>
+              <button id="btn-clear-cart" class="link-dotted" type="button">فضّي العربة</button>
+            </div>
+            <div id="cart-items-list"></div>
+          </div>
+
+          <!-- Stationery Cross-sell -->
+          <div class="panel-card">
+            <div class="panel-head">
+              <h2 class="panel-title">قد يعجبك أيضًا...</h2>
+              <button id="btn-cart-add-more-docs" class="link-dotted" type="button">+ إضافة ملف</button>
+            </div>
+            <div id="upsell-carousel" class="upsell-scroll"></div>
+          </div>
+
+          <!-- Promo Code -->
+          <div class="panel-card">
+            <div class="panel-head" style="margin-bottom:8px;">
+              <h2 class="panel-title" style="font-size:14px;">كود خصم (اختياري)</h2>
+            </div>
+            <div class="coupon-row">
+              <input id="input-coupon" type="text" class="text-input" placeholder="اكتب كود الخصم (مثال: OSAMA10)" />
+              <button id="btn-apply-coupon" class="coupon-apply-btn" type="button">تطبيق</button>
+            </div>
+            <p id="coupon-feedback" class="coupon-hint">جرّب كود <strong>OSAMA10</strong> لخصم 10% على الطباعة.</p>
+          </div>
+        </div>
+
+        <footer class="sticky-bottom-bar">
+          <div class="delivery-notice-strip" id="cart-delivery-notice">التوصيل السريع متاح خلال 25 - 40 دقيقة داخل نطاق المركز</div>
+          <button id="btn-open-address-sheet" class="address-pill-btn" type="button">
+            <span class="address-pill-main">
+              <svg class="address-pin-icon" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7Zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z"/>
+              </svg>
+              <span id="cart-address-label" class="address-text">اختر عنوان التوصيل</span>
+            </span>
+            <span class="address-change-label">تغيير</span>
+          </button>
+          <button id="btn-go-payment" class="btn-primary is-full" type="button">اختيار طريقة الدفع</button>
+        </footer>
+      </section>
+
+      <!-- ============================================================
+           VIEW 5: PAYMENT OPTIONS
+           ============================================================ -->
+      <section id="view-payment" class="view view-payment">
+        <header class="topbar">
+          <div class="topbar-right">
+            <button id="btn-payment-back" class="back-btn" type="button" aria-label="رجوع">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m9 18 6-6-6-6"/>
+              </svg>
+            </button>
+            <h2 class="topbar-title">خيارات الدفع</h2>
+          </div>
+        </header>
+
+        <div class="payment-scroll">
+          <!-- Egyptian Instant Wallets -->
+          <div class="panel-card">
+            <h3 class="panel-title" style="margin-bottom:8px; font-size:14.5px;">المحافظ الإلكترونية وإنستاباي</h3>
+
+            <button type="button" class="pay-option-row" data-pay="instapay">
+              <div class="pay-option-right">
+                <span class="pay-icon-box pay-icon-instapay">InstaPay</span>
+                <div class="pay-option-info">
+                  <p class="pay-option-title">تحويل إنستاباي (InstaPay)</p>
+                  <p class="pay-option-sub">حوّل المبلغ مباشرة وأرفق اسم المحوّل</p>
+                </div>
+              </div>
+              <span class="radio-dot"></span>
+            </button>
+
+            <div id="extra-instapay" class="pay-extra-box" hidden>
+              <div class="copy-line">
+                <span id="pay-instapay-handle">osamaprint@instapay</span>
+                <button type="button" class="copy-btn" data-copy-target="pay-instapay-handle">نسخ</button>
+              </div>
+              <input id="input-instapay-ref" type="text" class="text-input" placeholder="رقم مرجعي أو اسم الحساب المحوّل منه (اختياري)" />
+            </div>
+
+            <div class="pay-divider"></div>
+
+            <button type="button" class="pay-option-row" data-pay="vfcash">
+              <div class="pay-option-right">
+                <span class="pay-icon-box pay-icon-vfcash">VF Cash</span>
+                <div class="pay-option-info">
+                  <p class="pay-option-title">فودافون كاش / محفظة إلكترونية</p>
+                  <p class="pay-option-sub">تحويل فوري على رقم المركز</p>
+                </div>
+              </div>
+              <span class="radio-dot"></span>
+            </button>
+
+            <div id="extra-vfcash" class="pay-extra-box" hidden>
+              <div class="copy-line">
+                <span id="pay-vfcash-number">01000000000</span>
+                <button type="button" class="copy-btn" data-copy-target="pay-vfcash-number">نسخ</button>
+              </div>
+              <input id="input-vfcash-ref" type="tel" class="text-input" placeholder="رقم المحفظة المحوّل منها (اختياري)" />
+            </div>
+          </div>
+
+          <!-- Saved Cards -->
+          <div class="panel-card">
+            <h3 class="panel-title" style="margin-bottom:8px; font-size:14.5px;">البطاقات المخزنة</h3>
+
+            <button type="button" class="pay-option-row" data-pay="card">
+              <div class="pay-option-right">
+                <span class="pay-icon-box pay-icon-card">ميزة</span>
+                <div class="pay-option-info">
+                  <p class="pay-option-title" style="direction:ltr; text-align:right;">•••• 8941</p>
+                  <p class="pay-option-sub">بطاقة ميزة / فيزا (وضع تجريبي)</p>
+                </div>
+              </div>
+              <span class="radio-dot"></span>
+            </button>
+
+            <div class="pay-divider"></div>
+
+            <button id="btn-add-card-demo" type="button" class="pay-option-row">
+              <div class="pay-option-right">
+                <span class="pay-icon-box" style="background:#eef4ff; color:#2563eb;">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="5" width="20" height="14" rx="3"/>
+                    <path d="M2 10h20"/>
+                  </svg>
+                </span>
+                <div class="pay-option-info">
+                  <p class="pay-option-title">إضافة بطاقة ائتمان أو ميزة</p>
+                  <p class="pay-option-sub">الدفع الإلكتروني عند تفعيل البوابة</p>
+                </div>
+              </div>
+              <span class="link-dotted" style="color:var(--primary);">إضافة جديدة</span>
+            </button>
+          </div>
+
+          <!-- Cash on Delivery -->
+          <div class="panel-card">
+            <h3 class="panel-title" style="margin-bottom:8px; font-size:14.5px;">وسائل دفع أخرى</h3>
+
+            <button type="button" class="pay-option-row is-selected" data-pay="cod">
+              <div class="pay-option-right">
+                <span class="pay-icon-box pay-icon-cash">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="6" width="20" height="12" rx="2.5"/>
+                    <circle cx="12" cy="12" r="2.5"/>
+                  </svg>
+                </span>
+                <div class="pay-option-info">
+                  <p class="pay-option-title">نقداً عند الاستلام</p>
+                  <p class="pay-option-sub">ادفع للمندوب عند باب البيت — أو اطلب فكة</p>
+                </div>
+              </div>
+              <span class="radio-dot"></span>
+            </button>
+
+            <div id="extra-cod" class="pay-extra-box">
+              <span style="font-size:11.8px; font-weight:700; color:var(--text-secondary);">المبلغ اللي معاك (عشان المندوب يجهز فكة):</span>
+              <div class="chips-row" id="cod-change-chips">
+                <button type="button" class="choice-chip is-selected" data-change="المبلغ بالضبط">المبلغ بالضبط</button>
+                <button type="button" class="choice-chip" data-change="100 ج.م.">100 ج.م.</button>
+                <button type="button" class="choice-chip" data-change="200 ج.م.">200 ج.م.</button>
+                <button type="button" class="choice-chip" data-change="500 ج.م.">500 ج.م.</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bonus Balance Redemption -->
+          <div class="bonus-redeem-card">
+            <div style="flex:1; min-width:0;">
+              <p class="pay-option-title" style="color:#92400e;">استبدال نقاط البونص</p>
+              <p class="pay-option-sub" id="pay-bonus-available">رصيدك الحالي: 0 نقطة (0.00 ج.م.)</p>
+            </div>
+            <label class="bonus-switch" aria-label="تفعيل خصم نقاط البونص">
+              <input id="toggle-use-bonus" type="checkbox" />
+              <span class="bonus-slider"></span>
+            </label>
+          </div>
+
+          <!-- Order Bill Breakdown -->
+          <div class="panel-card">
+            <h3 class="panel-title" style="margin-bottom:8px; font-size:14.5px;">ملخص الفاتورة</h3>
+            <div class="summary-row"><span>إجمالي الطباعة</span><span id="bill-print">0.00 ج.م.</span></div>
+            <div class="summary-row" id="bill-stationery-row" hidden><span>الأدوات المكتبية</span><span id="bill-stationery">0.00 ج.م.</span></div>
+            <div class="summary-row"><span>رسوم التوصيل</span><span id="bill-delivery">15.00 ج.م.</span></div>
+            <div class="summary-row is-discount" id="bill-discount-row" hidden><span>خصم الكوبون</span><span id="bill-discount">-0.00 ج.م.</span></div>
+            <div class="summary-row is-discount" id="bill-bonus-used-row" hidden><span id="bill-bonus-used-label">خصم نقاط البونص</span><span id="bill-bonus-used">-0.00 ج.م.</span></div>
+            <div class="summary-row is-total"><span>الإجمالي النهائي</span><span id="bill-total">0.00 ج.م.</span></div>
+            <div id="bill-bonus-earn-note" style="margin-top:8px; font-size:11.8px; font-weight:800; color:#b45309; text-align:center; background:#fffbeb; padding:6px 10px; border-radius:10px;">
+              هتكسب 0 نقطة بعد إتمام الطلب!
+            </div>
+          </div>
+        </div>
+
+        <footer class="sticky-bottom-bar">
+          <button id="btn-place-order" class="btn-primary is-full" type="button">تأكيد وإرسال الطلب</button>
+        </footer>
+      </section>
+
+      <!-- ============================================================
+           VIEW 6: ORDER CONFIRMATION & TRACKING
+           ============================================================ -->
+      <section id="view-tracking" class="view view-tracking">
+        <header class="topbar">
+          <div class="topbar-right">
+            <button id="btn-tracking-home" class="back-btn" type="button" aria-label="الرئيسية">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m9 18 6-6-6-6"/>
+              </svg>
+            </button>
+            <h2 class="topbar-title">تتبع الطلب</h2>
+          </div>
+          <button id="btn-tracking-orders" class="add-files-pill" type="button">كل الطلبات</button>
+        </header>
+
+        <div class="tracking-scroll" id="tracking-content"></div>
+      </section>
+
+      <!-- ============================================================
+           VIEW 7: MY ORDERS HISTORY
+           ============================================================ -->
+      <section id="view-orders" class="view view-payment">
+        <header class="topbar">
+          <div class="topbar-right">
+            <button id="btn-orders-back" class="back-btn" type="button" aria-label="رجوع">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m9 18 6-6-6-6"/>
+              </svg>
+            </button>
+            <h2 class="topbar-title">طلباتي السابقة</h2>
+          </div>
+        </header>
+        <div id="orders-list-container" class="orders-scroll"></div>
+      </section>
+
+      <!-- ============================================================
+           VIEW 8: CENTER ADMIN PANEL
+           ============================================================ -->
+      <section id="view-admin" class="view view-payment">
+        <header class="topbar">
+          <div class="topbar-right">
+            <button id="btn-admin-back" class="back-btn" type="button" aria-label="رجوع">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m9 18 6-6-6-6"/>
+              </svg>
+            </button>
+            <h2 class="topbar-title">لوحة إدارة المركز</h2>
+          </div>
+        </header>
+
+        <div class="orders-scroll">
+          <div class="admin-tabs">
+            <button type="button" class="admin-tab is-active" data-admin-tab="orders">الطلبات الواردة</button>
+            <button type="button" class="admin-tab" data-admin-tab="settings">الأسعار والإعدادات</button>
+          </div>
+
+          <div id="admin-tab-orders"></div>
+          <div id="admin-tab-settings" hidden></div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- ============================================================
+       BOTTOM SHEET 1: CHOOSE FILES FOR PRINTING
+       ============================================================ -->
+  <div id="sheet-upload" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheet-upload-title">
+    <div class="sheet-wrap">
+      <button class="sheet-close-circle" type="button" data-close-sheet="sheet-upload" aria-label="إغلاق">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div class="sheet-panel">
+        <h2 id="sheet-upload-title" class="sheet-title">اختر الملفات للطباعة</h2>
+        <p class="sheet-sub">يمكنك إضافة <strong>أي عدد من الملفات</strong> في الطلب الواحد، <strong>بدون حد أقصى للحجم</strong></p>
+
+        <div class="upload-options-card">
+          <button id="btn-pick-camera" class="upload-option-row" type="button">
+            <span class="upload-option-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+            </span>
+            <div>
+              <p class="upload-option-title">التقط صورة</p>
+              <p class="upload-option-formats">صوّر المستند أو الورقة مباشرة بالكاميرا</p>
+            </div>
+          </button>
+
+          <button id="btn-pick-image" class="upload-option-row" type="button">
+            <span class="upload-option-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <path d="m21 15-5-5L5 21"/>
+              </svg>
+            </span>
+            <div>
+              <p class="upload-option-title">إضافة صورة</p>
+              <p class="upload-option-formats">جميع الصيغ: jpg, jfif, png, heic, webp, bmp, tiff, avif</p>
+            </div>
+          </button>
+
+          <button id="btn-pick-doc" class="upload-option-row" type="button">
+            <span class="upload-option-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/>
+                <path d="M14 2v6h6M12 18v-6M9 15l3-3 3 3"/>
+              </svg>
+            </span>
+            <div>
+              <p class="upload-option-title">إضافة مستند</p>
+              <p class="upload-option-formats">pdf, doc, docx, pptx, xlsx, txt أو صور</p>
+            </div>
+          </button>
+        </div>
+
+        <button id="btn-try-demo-file" class="demo-file-link" type="button">تجربة سريعة بملف نموذجي</button>
+        <p class="sheet-note">ملاحظة: سيتم حذف ملفاتك تلقائيًا بعد الطباعة</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       BOTTOM SHEET 2: ADDRESS PICKER & EDITOR
+       ============================================================ -->
+  <div id="sheet-address" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheet-addr-title">
+    <div class="sheet-wrap">
+      <button class="sheet-close-circle" type="button" data-close-sheet="sheet-address" aria-label="إغلاق">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div class="sheet-panel">
+        <h2 id="sheet-addr-title" class="sheet-title">عنوان التوصيل</h2>
+        <p class="sheet-sub">اختر عنوانًا محفوظًا أو أضف عنوانًا جديدًا</p>
+
+        <div id="saved-addresses-list"></div>
+
+        <form id="form-add-address" class="panel-card" style="margin-top:10px; display:flex; flex-direction:column; gap:10px;">
+          <h3 class="panel-title" style="font-size:14px;">إضافة عنوان جديد</h3>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="addr-label">المسمى</label>
+              <input id="addr-label" class="text-input" type="text" placeholder="المنزل / العمل / الجامعة" required />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="addr-phone">رقم الموبايل</label>
+              <input id="addr-phone" class="text-input" type="tel" placeholder="01xxxxxxxxx" required />
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="addr-street">المنطقة والشارع</label>
+            <input id="addr-street" class="text-input" type="text" placeholder="مثال: شارع بورسعيد، بجوار..." required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="addr-details">رقم العمارة / الدور / الشقة</label>
+            <input id="addr-details" class="text-input" type="text" placeholder="عمارة 6، الدور 3، شقة 7" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="addr-note">ملاحظات للمندوب (اختياري)</label>
+            <input id="addr-note" class="text-input" type="text" placeholder="مثال: اتصل قبل الوصول بـ 5 دقائق" />
+          </div>
+          <button class="btn-primary is-full" type="submit">حفظ واختيار العنوان</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       BOTTOM SHEET 3: BONUS WALLET & REWARDS
+       ============================================================ -->
+  <div id="sheet-bonus" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheet-bonus-title">
+    <div class="sheet-wrap">
+      <button class="sheet-close-circle" type="button" data-close-sheet="sheet-bonus" aria-label="إغلاق">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div class="sheet-panel">
+        <h2 id="sheet-bonus-title" class="sheet-title">نقاط وبونص مركز أسامة</h2>
+        <p class="sheet-sub">كل 1000 ج.م. بتكسبك <strong>1000 نقطة</strong> — والـ 1000 نقطة بتساوي <strong>50 ج.م.</strong> خصم على طلباتك!</p>
+
+        <div id="bonus-wallet-content"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js?v=9"></script>
+</body>
+</html>
