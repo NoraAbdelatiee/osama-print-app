@@ -918,30 +918,227 @@
   }
 
   /* ----------------------------------------------------------
-     FILE READING & PDF PAGE COUNT ESTIMATION
+     FILE READING & AUTOMATIC PAGE COUNT DETECTION
+     Supports: PDF (exact via pdf.js + Page 1 preview + regex fallback),
+     DOCX, PPTX, XLSX, ODT, ODP, ODS (via JSZip), TXT/CSV, and Images.
      ---------------------------------------------------------- */
-  function estimatePdfPages(arrayBuffer) {
+  const PDFJS_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const PDFJS_LIB_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  const JSZIP_LIB_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+
+  function waitForGlobal(prop, fallbackUrl, timeoutMs = 4500) {
+    return new Promise((resolve) => {
+      if (window[prop]) {
+        resolve(window[prop]);
+        return;
+      }
+      // Inject fallback script only if not already present in DOM
+      if (fallbackUrl && !document.querySelector(`script[src="${fallbackUrl}"]`)) {
+        const s = document.createElement('script');
+        s.src = fallbackUrl;
+        s.async = true;
+        document.head.appendChild(s);
+      }
+      const start = Date.now();
+      const timer = setInterval(() => {
+        if (window[prop]) {
+          clearInterval(timer);
+          resolve(window[prop]);
+        } else if (Date.now() - start >= timeoutMs) {
+          clearInterval(timer);
+          resolve(null);
+        }
+      }, 60);
+    });
+  }
+
+  function estimatePdfPagesRegex(arrayBuffer) {
     try {
       const bytes = new Uint8Array(arrayBuffer);
-      const maxScan = Math.min(bytes.length, 1500000);
+      const maxScan = Math.min(bytes.length, 4000000);
       let text = '';
-      const chunk = 8192;
+      const chunk = 16384;
       for (let i = 0; i < maxScan; i += chunk) {
         text += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunk, maxScan)));
       }
-      // Look for /Type /Pages ... /Count N
-      const counts = [...text.matchAll(/\/Count\s+(\d{1,4})/g)].map((m) => parseInt(m[1], 10));
-      if (counts.length > 0) {
-        const max = Math.max(...counts.filter((n) => n > 0 && n < 1000));
-        if (Number.isFinite(max) && max > 0) return max;
-      }
-      // Fallback: count /Type /Page (not /Pages)
+      // Prefer /Type /Pages ... /Count N (supports up to 6-digit textbooks)
+      const pageTreeCounts = [...text.matchAll(/\/Type\s*\/Pages\b[\s\S]{0,220}?\/Count\s+(\d{1,6})/g)]
+        .map((m) => parseInt(m[1], 10))
+        .filter((n) => n > 0 && n <= 10000);
+      if (pageTreeCounts.length > 0) return Math.max(...pageTreeCounts);
+
+      const counts = [...text.matchAll(/\/Count\s+(\d{1,6})/g)]
+        .map((m) => parseInt(m[1], 10))
+        .filter((n) => n > 0 && n <= 10000);
+      if (counts.length > 0) return Math.max(...counts);
+
       const pages = text.match(/\/Type\s*\/Page\b(?!s)/g);
       if (pages && pages.length > 0) return pages.length;
     } catch {
       // Ignore parse failures
     }
-    return 1;
+    return 0;
+  }
+
+  async function detectPdfInfo(file) {
+    let tempUrl = '';
+    let pdfDoc = null;
+    try {
+      const pdfjsLib = await waitForGlobal('pdfjsLib', PDFJS_LIB_URL, 5000);
+      if (pdfjsLib && typeof pdfjsLib.getDocument === 'function') {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+        let source;
+        if (file.size > 8 * 1024 * 1024) {
+          tempUrl = URL.createObjectURL(file);
+          source = { url: tempUrl };
+        } else {
+          const buf = await file.arrayBuffer();
+          source = { data: new Uint8Array(buf) };
+        }
+        const loadingTask = pdfjsLib.getDocument({
+          ...source,
+          disableAutoFetch: file.size > 8 * 1024 * 1024,
+          disableStream: false
+        });
+        pdfDoc = await loadingTask.promise;
+        const numPages = Math.max(1, Number(pdfDoc.numPages) || 1);
+
+        // Render compact Page 1 preview thumbnail (skip for extremely huge files to protect mobile RAM)
+        let previewUrl = '';
+        if (file.size <= 40 * 1024 * 1024) {
+          try {
+            const page1 = await pdfDoc.getPage(1);
+            const baseVp = page1.getViewport({ scale: 1 });
+            const scale = Math.min(1.1, 360 / Math.max(1, baseVp.width));
+            const vp = page1.getViewport({ scale });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(vp.width));
+            canvas.height = Math.max(1, Math.round(vp.height));
+            const ctx = canvas.getContext('2d', { alpha: false });
+            if (ctx) {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              await page1.render({ canvasContext: ctx, viewport: vp }).promise;
+              previewUrl = canvas.toDataURL('image/jpeg', 0.78);
+            }
+          } catch {
+            previewUrl = '';
+          }
+        }
+        return { pages: numPages, previewUrl, pageSource: 'auto' };
+      }
+    } catch (err) {
+      if (err && (err.name === 'PasswordException' || String(err.message || '').toLowerCase().includes('password'))) {
+        return { pages: 1, previewUrl: '', pageSource: 'password' };
+      }
+      // Fall through to regex parser
+    } finally {
+      if (pdfDoc) {
+        try { await pdfDoc.destroy(); } catch {}
+      }
+      if (tempUrl) {
+        try { URL.revokeObjectURL(tempUrl); } catch {}
+      }
+    }
+
+    // Offline / fallback regex scan (head + tail for huge PDFs)
+    try {
+      let count = 0;
+      if (file.size > 8 * 1024 * 1024) {
+        const [head, tail] = await Promise.all([
+          file.slice(0, 4 * 1024 * 1024).arrayBuffer(),
+          file.slice(Math.max(0, file.size - 2 * 1024 * 1024)).arrayBuffer()
+        ]);
+        count = Math.max(estimatePdfPagesRegex(head), estimatePdfPagesRegex(tail));
+      } else {
+        count = estimatePdfPagesRegex(await file.arrayBuffer());
+      }
+      if (count > 0) return { pages: count, previewUrl: '', pageSource: 'estimated' };
+    } catch {
+      // Ignore
+    }
+    return { pages: 1, previewUrl: '', pageSource: 'manual' };
+  }
+
+  async function detectOfficeZipPages(file, ext) {
+    // Skip unzipping extremely huge office archives (> 25 MB) to keep mobile browsers responsive
+    if (file.size > 25 * 1024 * 1024) {
+      return { pages: 1, pageSource: 'manual' };
+    }
+    try {
+      const JSZip = await waitForGlobal('JSZip', JSZIP_LIB_URL, 4500);
+      if (!JSZip) return { pages: 1, pageSource: 'manual' };
+      const buf = await file.arrayBuffer();
+      const zip = await JSZip.loadAsync(buf);
+
+      if (ext === 'pptx') {
+        const slideFiles = Object.keys(zip.files).filter((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k));
+        if (slideFiles.length > 0) return { pages: slideFiles.length, pageSource: 'auto' };
+        const appXml = await zip.file('docProps/app.xml')?.async('string');
+        const m = appXml && appXml.match(/<Slides>(\d+)<\/Slides>/i);
+        if (m && parseInt(m[1], 10) > 0) return { pages: parseInt(m[1], 10), pageSource: 'auto' };
+      }
+
+      if (ext === 'docx') {
+        const appXml = await zip.file('docProps/app.xml')?.async('string');
+        const m = appXml && appXml.match(/<Pages>(\d+)<\/Pages>/i);
+        if (m && parseInt(m[1], 10) > 0) return { pages: parseInt(m[1], 10), pageSource: 'auto' };
+
+        const docXml = await zip.file('word/document.xml')?.async('string');
+        if (docXml) {
+          const breaks =
+            (docXml.match(/<w:lastRenderedPageBreak\b/g) || []).length +
+            (docXml.match(/<w:br[^>]*w:type="page"/g) || []).length;
+          if (breaks > 0) return { pages: breaks + 1, pageSource: 'estimated' };
+
+          // Fallback word-count estimate (~280 words per A4 page)
+          const plain = docXml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+          const words = plain ? plain.split(' ').length : 0;
+          if (words > 0) return { pages: Math.max(1, Math.ceil(words / 280)), pageSource: 'estimated' };
+        }
+      }
+
+      if (ext === 'xlsx') {
+        const sheets = Object.keys(zip.files).filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k));
+        if (sheets.length > 0) return { pages: sheets.length, pageSource: 'estimated' };
+      }
+
+      if (ext === 'odt' || ext === 'odp' || ext === 'ods') {
+        const metaXml = await zip.file('meta.xml')?.async('string');
+        const m = metaXml && metaXml.match(/meta:page-count="(\d+)"/i);
+        if (m && parseInt(m[1], 10) > 0) return { pages: parseInt(m[1], 10), pageSource: 'auto' };
+
+        const contentXml = await zip.file('content.xml')?.async('string');
+        if (contentXml && ext === 'odp') {
+          const slides = (contentXml.match(/<draw:page\b/g) || []).length;
+          if (slides > 0) return { pages: slides, pageSource: 'auto' };
+        }
+        if (contentXml && ext === 'ods') {
+          const tables = (contentXml.match(/<table:table\b/g) || []).length;
+          if (tables > 0) return { pages: tables, pageSource: 'estimated' };
+        }
+      }
+    } catch {
+      // Ignore corrupt/unreadable archives
+    }
+    return { pages: 1, pageSource: 'manual' };
+  }
+
+  async function detectTextPages(file) {
+    try {
+      const slice = file.size > 4 * 1024 * 1024 ? file.slice(0, 4 * 1024 * 1024) : file;
+      const text = await slice.text();
+      if (!text.trim()) return { pages: 1, pageSource: 'estimated' };
+      const lines = text.split(/\r?\n/);
+      let wrappedLines = 0;
+      for (const ln of lines) {
+        wrappedLines += Math.max(1, Math.ceil(ln.length / 75));
+      }
+      const scale = file.size > 4 * 1024 * 1024 ? file.size / (4 * 1024 * 1024) : 1;
+      return { pages: Math.max(1, Math.ceil((wrappedLines * scale) / 42)), pageSource: 'estimated' };
+    } catch {
+      return { pages: 1, pageSource: 'manual' };
+    }
   }
 
   const IMAGE_EXTS = ['jpg', 'jpeg', 'jfif', 'pjpeg', 'pjp', 'png', 'webp', 'heic', 'heif', 'bmp', 'gif', 'tif', 'tiff', 'avif', 'svg', 'ico', 'dng', 'raw'];
@@ -956,7 +1153,7 @@
     return m.startsWith('image/') || IMAGE_EXTS.includes(getFileExt(name));
   }
 
-  function makeDraftFromFile({ name, mime, size, previewUrl, pages }) {
+  function makeDraftFromFile({ name, mime, size, previewUrl, pages, pageSource }) {
     const ext = getFileExt(name);
     const isImage = isImageFile(name, mime);
     return {
@@ -967,7 +1164,8 @@
       size,
       previewUrl: previewUrl || '',
       service: 'docs',
-      pages: pages || 1,
+      pages: Math.max(1, Math.min(10000, Number(pages) || 1)),
+      pageSource: pageSource || (isImage ? 'image' : 'auto'),
       copies: 1,
       colorMode: isImage ? 'color' : 'bw',
       sides: 'single',
@@ -978,15 +1176,33 @@
     };
   }
 
+  function getPageSourceMeta(source) {
+    switch (source) {
+      case 'auto':
+        return { text: 'تم الحساب تلقائياً ✓', cls: 'is-auto' };
+      case 'image':
+        return { text: 'صورة = صفحة واحدة ✓', cls: 'is-auto' };
+      case 'estimated':
+        return { text: 'تقدير تلقائي — راجع العدد', cls: 'is-estimated' };
+      case 'password':
+        return { text: 'ملف محمي بكلمة سر — أدخل العدد', cls: 'is-manual' };
+      case 'manual_edited':
+        return { text: 'تم تعديل العدد يدوياً', cls: 'is-manual' };
+      case 'manual':
+      default:
+        return { text: 'أدخل عدد الصفحات يدوياً', cls: 'is-manual' };
+    }
+  }
+
   function readFileToDraft(file) {
     return new Promise((resolve) => {
+      const ext = getFileExt(file.name);
       const isImage = isImageFile(file.name, file.type);
-      const isPdf =
-        String(file.type || '').toLowerCase() === 'application/pdf' ||
-        getFileExt(file.name) === 'pdf';
+      const isPdf = String(file.type || '').toLowerCase() === 'application/pdf' || ext === 'pdf';
+      const isOfficeZip = ['docx', 'pptx', 'xlsx', 'odt', 'odp', 'ods'].includes(ext);
+      const isPlainText = ['txt', 'csv'].includes(ext) || String(file.type || '').toLowerCase().startsWith('text/');
 
       if (isImage) {
-        // Use lightweight object URL for large images (> 4 MB) to avoid memory spikes
         if (file.size > 4 * 1024 * 1024) {
           resolve(
             makeDraftFromFile({
@@ -994,14 +1210,15 @@
               mime: file.type,
               size: file.size,
               previewUrl: URL.createObjectURL(file),
-              pages: 1
+              pages: 1,
+              pageSource: 'image'
             })
           );
           return;
         }
         const reader = new FileReader();
         reader.onerror = () =>
-          resolve(makeDraftFromFile({ name: file.name, mime: file.type, size: file.size, pages: 1 }));
+          resolve(makeDraftFromFile({ name: file.name, mime: file.type, size: file.size, pages: 1, pageSource: 'image' }));
         reader.onload = () =>
           resolve(
             makeDraftFromFile({
@@ -1009,7 +1226,8 @@
               mime: file.type,
               size: file.size,
               previewUrl: String(reader.result || ''),
-              pages: 1
+              pages: 1,
+              pageSource: 'image'
             })
           );
         reader.readAsDataURL(file);
@@ -1017,38 +1235,68 @@
       }
 
       if (isPdf) {
-        // For huge PDFs (> 4 MB), scan only head + tail slices so mobile browsers never run out of RAM
-        const scanPromise =
-          file.size > 4 * 1024 * 1024
-            ? Promise.all([
-                file.slice(0, 2 * 1024 * 1024).arrayBuffer(),
-                file.slice(Math.max(0, file.size - 1 * 1024 * 1024)).arrayBuffer()
-              ]).then(([head, tail]) => Math.max(estimatePdfPages(head), estimatePdfPages(tail)))
-            : file.arrayBuffer().then((buf) => estimatePdfPages(buf));
-
-        scanPromise
-          .catch(() => 1)
-          .then((pages) =>
+        detectPdfInfo(file)
+          .catch(() => ({ pages: 1, previewUrl: '', pageSource: 'manual' }))
+          .then(({ pages, previewUrl, pageSource }) =>
             resolve(
               makeDraftFromFile({
                 name: file.name,
                 mime: file.type || 'application/pdf',
                 size: file.size,
-                previewUrl: '',
-                pages: pages || 1
+                previewUrl,
+                pages,
+                pageSource
               })
             )
           );
         return;
       }
 
+      if (isOfficeZip) {
+        detectOfficeZipPages(file, ext)
+          .catch(() => ({ pages: 1, pageSource: 'manual' }))
+          .then(({ pages, pageSource }) =>
+            resolve(
+              makeDraftFromFile({
+                name: file.name,
+                mime: file.type || 'application/octet-stream',
+                size: file.size,
+                previewUrl: '',
+                pages,
+                pageSource
+              })
+            )
+          );
+        return;
+      }
+
+      if (isPlainText) {
+        detectTextPages(file)
+          .catch(() => ({ pages: 1, pageSource: 'manual' }))
+          .then(({ pages, pageSource }) =>
+            resolve(
+              makeDraftFromFile({
+                name: file.name,
+                mime: file.type || 'text/plain',
+                size: file.size,
+                previewUrl: '',
+                pages,
+                pageSource
+              })
+            )
+          );
+        return;
+      }
+
+      // Legacy binary formats (.doc, .ppt, .xls, .rtf) cannot be reliably counted client-side
       resolve(
         makeDraftFromFile({
           name: file.name,
           mime: file.type || 'application/octet-stream',
           size: file.size,
           previewUrl: '',
-          pages: 1
+          pages: 1,
+          pageSource: 'manual'
         })
       );
     });
@@ -1070,24 +1318,23 @@
 
     percentText.textContent = '0% تمت الإضافة';
     fillBar.style.width = '0%';
-    caption.textContent = `جاري إضافة ${batch[0].name}...`;
+    caption.textContent = `جاري قراءة عدد صفحات ${batch[0].name}...`;
 
-    // Smooth visual progress while reading real files
-    const readPromise = Promise.all(batch.map(readFileToDraft));
-    let pct = 0;
-    const tick = setInterval(() => {
-      if (state.uploadCancelled) {
-        clearInterval(tick);
-        return;
-      }
-      pct = Math.min(92, pct + Math.floor(Math.random() * 18) + 12);
-      percentText.textContent = `${pct}% تمت الإضافة`;
+    let doneCount = 0;
+    const totalCount = batch.length;
+    const parsed = [];
+    // Process files cleanly while updating progress & detected page count
+    for (const file of batch) {
+      if (state.uploadCancelled) return;
+      caption.textContent = `جاري تحليل وحساب صفحات: ${file.name}...`;
+      const draft = await readFileToDraft(file);
+      if (state.uploadCancelled) return;
+      if (draft) parsed.push(draft);
+      doneCount += 1;
+      const pct = Math.min(95, Math.round((doneCount / totalCount) * 95));
+      percentText.textContent = `${pct}% • ${doneCount} من ${totalCount}`;
       fillBar.style.width = `${pct}%`;
-    }, 110);
-
-    const parsed = (await readPromise).filter(Boolean);
-    await new Promise((r) => setTimeout(r, 420));
-    clearInterval(tick);
+    }
 
     if (state.uploadCancelled) return;
     if (parsed.length === 0) {
@@ -1095,9 +1342,14 @@
       return;
     }
 
+    const totalDetectedPages = parsed.reduce((sum, f) => sum + (f.pages || 1), 0);
     percentText.textContent = '100% تمت الإضافة';
     fillBar.style.width = '100%';
-    await new Promise((r) => setTimeout(r, 220));
+    caption.textContent =
+      parsed.length === 1
+        ? `تم تحديد ${totalDetectedPages} صفحة تلقائياً`
+        : `تم إضافة ${parsed.length} ملفات بإجمالي ${totalDetectedPages} صفحة`;
+    await new Promise((r) => setTimeout(r, 420));
 
     if (append) {
       state.draftFiles.push(...parsed);
@@ -1107,6 +1359,12 @@
       state.activeDraftIndex = 0;
     }
     showView('details');
+
+    if (parsed.some((f) => f.pageSource === 'manual' || f.pageSource === 'password')) {
+      showToast('بعض الملفات تحتاج إدخال عدد الصفحات يدوياً');
+    } else {
+      showToast(`تم تحديد عدد الصفحات تلقائياً (${totalDetectedPages} صفحة)`);
+    }
   }
 
   async function addDemoFile() {
@@ -1133,7 +1391,8 @@
       mime: 'application/pdf',
       size: 540000,
       previewUrl: '',
-      pages: 3
+      pages: 3,
+      pageSource: 'auto'
     });
     demoDraft.service = 'docs';
     state.draftFiles = [demoDraft];
@@ -1260,6 +1519,12 @@
     $('#copies-val').textContent = String(draft.copies);
     $('#input-doc-pages').value = String(draft.pages);
     $('#copies-sublabel').textContent = `صفحة ${draft.pages} × ${draft.copies}`;
+    const pageBadge = $('#doc-pages-source');
+    if (pageBadge) {
+      const meta = getPageSourceMeta(draft.pageSource || (draft.isImage ? 'image' : 'auto'));
+      pageBadge.className = `page-source-badge ${meta.cls}`;
+      pageBadge.textContent = meta.text;
+    }
     $('#input-print-note').value = draft.note || '';
 
     // Highlight selected option cards
@@ -1912,6 +2177,188 @@
   }
 
   /* ----------------------------------------------------------
+     ADMIN NEW-ORDER SOUND ALERT (TALABAT-STYLE)
+     ---------------------------------------------------------- */
+  const ORDER_SOUND_KEY = 'osama_admin_order_sound_v1';
+  const BASE_DOC_TITLE = document.title;
+  let adminSoundEnabled = localStorage.getItem(ORDER_SOUND_KEY) !== '0';
+  let alertAudioCtx = null;
+  let alertAudioUnlocked = false;
+  let alertRingTimer = null;
+  let alertTitleTimer = null;
+  let alertActiveOrderId = null;
+  let adminOrdersLoaded = false;
+  let adminSeenOrderIds = new Set();
+
+  function getAlertAudioCtx() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!alertAudioCtx) alertAudioCtx = new AudioCtx();
+    return alertAudioCtx;
+  }
+
+  function unlockAlertAudio() {
+    const ctx = getAlertAudioCtx();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(() => {
+        alertAudioUnlocked = ctx.state === 'running';
+        renderAdminSoundCard();
+      }).catch(() => {});
+    }
+    alertAudioUnlocked = ctx.state === 'running';
+    return alertAudioUnlocked;
+  }
+
+  function playBellTone(ctx, freq, startOffset, duration, peakGain = 0.24) {
+    const t0 = ctx.currentTime + startOffset;
+    // Fundamental + soft metallic overtone for crisp Talabat-like bell chime
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc1.type = 'triangle';
+    osc2.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, t0);
+    osc2.frequency.setValueAtTime(freq * 2, t0);
+
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(peakGain, t0 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+
+    const overtoneGain = ctx.createGain();
+    overtoneGain.gain.setValueAtTime(0.32, t0);
+
+    osc1.connect(gain);
+    osc2.connect(overtoneGain);
+    overtoneGain.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc1.start(t0);
+    osc2.start(t0);
+    osc1.stop(t0 + duration + 0.03);
+    osc2.stop(t0 + duration + 0.03);
+  }
+
+  function playTalabatChime() {
+    const ctx = getAlertAudioCtx();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    // Bright, unmistakable ascending Talabat-style triple ring + echo chime
+    playBellTone(ctx, 587.33, 0.00, 0.34, 0.26);  // D5
+    playBellTone(ctx, 783.99, 0.12, 0.38, 0.28);  // G5
+    playBellTone(ctx, 987.77, 0.24, 0.44, 0.30);  // B5
+    playBellTone(ctx, 1174.66, 0.36, 0.65, 0.32); // D6
+    // Second urgent accent chime
+    playBellTone(ctx, 987.77, 0.78, 0.32, 0.26);  // B5
+    playBellTone(ctx, 1174.66, 0.90, 0.62, 0.32); // D6
+    return true;
+  }
+
+  function renderAdminSoundCard() {
+    const card = $('#admin-sound-card');
+    if (!card) return;
+    if (!isAdminUser()) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    card.classList.toggle('is-enabled', adminSoundEnabled);
+    const btn = $('#btn-toggle-order-sound');
+    const sub = $('#admin-sound-status');
+    const icon = $('#admin-sound-icon');
+    if (icon) icon.textContent = adminSoundEnabled ? '🔔' : '🔕';
+    if (btn) {
+      btn.className = `admin-sound-btn ${adminSoundEnabled ? 'is-on' : 'is-off'}`;
+      btn.textContent = adminSoundEnabled ? 'مفعّل — إيقاف الصوت' : 'تفعيل الصوت';
+    }
+    if (sub) {
+      if (!adminSoundEnabled) {
+        sub.textContent = 'الصوت متوقف — اضغطي «تفعيل الصوت» للرن عند وصول طلب جديد';
+      } else if (!alertAudioUnlocked) {
+        sub.textContent = 'مفعّل ✓ — اضغطي «تجربة الرنة» مرة لتأكيد السماح بالصوت في المتصفح';
+      } else {
+        sub.textContent = 'مفعّل وجاهز ✓ — هيرن تلقائياً مثل طلبات فور وصول أي طلب جديد';
+      }
+    }
+  }
+
+  function stopIncomingOrderAlert() {
+    if (alertRingTimer) {
+      clearInterval(alertRingTimer);
+      alertRingTimer = null;
+    }
+    if (alertTitleTimer) {
+      clearInterval(alertTitleTimer);
+      alertTitleTimer = null;
+    }
+    alertActiveOrderId = null;
+    document.title = BASE_DOC_TITLE;
+    try { navigator.vibrate?.(0); } catch {}
+    const overlay = $('#incoming-order-alert');
+    if (overlay) overlay.hidden = true;
+  }
+
+  function showSystemOrderNotification(order) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+      const n = new Notification(`🔔 طلب جديد! ${order.code || ''}`, {
+        body: `${order.address?.label || 'عميل'} • ${fmt(order.totals?.grandTotal || 0)} (${order.items?.length || 1} ملف)`,
+        icon: 'assets/icon-192.png',
+        tag: order.id || 'osama-new-order',
+        requireInteraction: true
+      });
+      n.onclick = () => {
+        window.focus();
+        stopIncomingOrderAlert();
+        state.adminTab = 'orders';
+        showView('admin');
+        n.close();
+      };
+    } catch {}
+  }
+
+  function startIncomingOrderAlert(order) {
+    if (!order || !isAdminUser()) return;
+    stopIncomingOrderAlert();
+    alertActiveOrderId = order.id;
+
+    const overlay = $('#incoming-order-alert');
+    const codeEl = $('#incoming-order-code');
+    const bodyEl = $('#incoming-order-body');
+    if (codeEl) codeEl.textContent = order.code || '';
+    if (bodyEl) {
+      const itemsCount = Array.isArray(order.items) ? order.items.length : 1;
+      bodyEl.innerHTML = `
+        <div><strong>العميل:</strong> ${escapeHtml(order.customerName || order.address?.label || 'عميل')}</div>
+        <div><strong>الهاتف:</strong> <span dir="ltr">${escapeHtml(order.address?.phone || '—')}</span></div>
+        <div><strong>العنوان:</strong> ${escapeHtml(order.address?.street || order.address?.label || '—')}</div>
+        <div><strong>الإجمالي:</strong> <strong style="color:#aa0203;">${fmt(order.totals?.grandTotal || 0)}</strong> • ${itemsCount} عنصر • ${escapeHtml(order.paymentLabel || '')}</div>
+      `;
+    }
+    if (overlay) overlay.hidden = false;
+
+    // Flash browser tab title so owner spots it immediately even on another tab
+    let toggle = false;
+    alertTitleTimer = setInterval(() => {
+      toggle = !toggle;
+      document.title = toggle ? `🔔 طلب جديد! (${order.code || 'OS'})` : BASE_DOC_TITLE;
+    }, 900);
+
+    showSystemOrderNotification(order);
+
+    if (adminSoundEnabled) {
+      const ringOnce = () => {
+        playTalabatChime();
+        try { navigator.vibrate?.([350, 120, 350, 120, 500]); } catch {}
+      };
+      ringOnce();
+      alertRingTimer = setInterval(ringOnce, 2600);
+    }
+  }
+
+  /* ----------------------------------------------------------
      VIEW 8: ADMIN PANEL
      ---------------------------------------------------------- */
   function renderAdmin() {
@@ -1922,6 +2369,7 @@
 
     if (!isAdminUser()) {
       if (fbBadge) fbBadge.hidden = true;
+      renderAdminSoundCard();
       if (tabsBar) tabsBar.hidden = true;
       settingsTab.hidden = true;
       ordersTab.hidden = false;
@@ -1950,6 +2398,7 @@
         ? '🟢 متصل بـ Firebase لايف — التعديلات تظهر فوراً لكل العملاء'
         : '🟡 وضع محلي — أضف إعدادات Firebase في firebase-config.js للتزامن الفوري';
     }
+    renderAdminSoundCard();
     if (tabsBar) tabsBar.hidden = false;
     $$('.admin-tab').forEach((t) => t.classList.toggle('is-active', t.dataset.adminTab === state.adminTab));
     ordersTab.hidden = state.adminTab !== 'orders';
@@ -1997,6 +2446,7 @@
           const ordMine = (state.orders || []).find((o) => o.id === oid);
           if (ordAll) ordAll.statusIndex = nextIdx;
           if (ordMine) ordMine.statusIndex = nextIdx;
+          if (alertActiveOrderId === oid) stopIncomingOrderAlert();
           if (fbDb) {
             fbDb.collection('orders').doc(oid).update({ statusIndex: nextIdx }).catch(() => {});
           }
@@ -2332,19 +2782,22 @@
     $('#btn-pages-plus').addEventListener('click', () => {
       const d = state.draftFiles[state.activeDraftIndex];
       if (!d) return;
-      d.pages = Math.min(500, d.pages + 1);
+      d.pages = Math.min(10000, d.pages + 1);
+      d.pageSource = 'manual_edited';
       renderDetails();
     });
     $('#btn-pages-minus').addEventListener('click', () => {
       const d = state.draftFiles[state.activeDraftIndex];
       if (!d) return;
       d.pages = Math.max(1, d.pages - 1);
+      d.pageSource = 'manual_edited';
       renderDetails();
     });
     $('#input-doc-pages').addEventListener('input', (e) => {
       const d = state.draftFiles[state.activeDraftIndex];
       if (!d) return;
-      d.pages = Math.max(1, Math.min(500, parseInt(e.target.value, 10) || 1));
+      d.pages = Math.max(1, Math.min(10000, parseInt(e.target.value, 10) || 1));
+      d.pageSource = 'manual_edited';
       renderDetails();
     });
 
@@ -2478,6 +2931,49 @@
         renderAdmin();
       });
     });
+
+    // Talabat-style Admin Order Sound controls
+    $('#btn-toggle-order-sound')?.addEventListener('click', () => {
+      adminSoundEnabled = !adminSoundEnabled;
+      try { localStorage.setItem(ORDER_SOUND_KEY, adminSoundEnabled ? '1' : '0'); } catch {}
+      if (adminSoundEnabled) {
+        unlockAlertAudio();
+        playTalabatChime();
+        if ('Notification' in window && Notification.permission === 'default') {
+          Notification.requestPermission().catch(() => {});
+        }
+        showToast('تم تفعيل صوت الطلبات الجديدة ✓');
+      } else {
+        stopIncomingOrderAlert();
+        showToast('تم إيقاف صوت الطلبات');
+      }
+      renderAdminSoundCard();
+    });
+
+    $('#btn-test-order-sound')?.addEventListener('click', () => {
+      unlockAlertAudio();
+      playTalabatChime();
+      try { navigator.vibrate?.([250, 100, 250]); } catch {}
+      renderAdminSoundCard();
+      showToast('🔔 هذه رنة وصول الطلب الجديد (مثل طلبات)');
+    });
+
+    $('#btn-incoming-open')?.addEventListener('click', () => {
+      stopIncomingOrderAlert();
+      state.adminTab = 'orders';
+      showView('admin');
+    });
+
+    $('#btn-incoming-silence')?.addEventListener('click', () => {
+      stopIncomingOrderAlert();
+    });
+
+    // Silently unlock Web Audio on first tap when logged in as admin
+    document.addEventListener('pointerdown', () => {
+      if (isAdminUser() && adminSoundEnabled && !alertAudioUnlocked) {
+        unlockAlertAudio();
+      }
+    }, { passive: true });
   }
 
   // Register Service Worker if supported
@@ -2507,6 +3003,9 @@
 
       if (!fbUser) {
         state.user = null;
+        adminOrdersLoaded = false;
+        adminSeenOrderIds = new Set();
+        stopIncomingOrderAlert();
         renderAuthUI();
         renderHome();
         return;
@@ -2541,10 +3040,24 @@
         }
       }, () => {});
 
-      // Subscribe to orders (owner sees ALL orders across all devices)
+      // Subscribe to orders (owner sees ALL orders across all devices + Talabat-style alert on NEW orders)
       if (isAdminUser()) {
+        adminOrdersLoaded = false;
+        adminSeenOrderIds = new Set();
         fbOrdersUnsub = fbDb.collection('orders').orderBy('createdAtMs', 'desc').limit(100).onSnapshot((snap) => {
-          state.allOrders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          if (!adminOrdersLoaded) {
+            list.forEach((o) => adminSeenOrderIds.add(o.id));
+            adminOrdersLoaded = true;
+          } else {
+            const newlyArrived = list.filter((o) => !adminSeenOrderIds.has(o.id));
+            list.forEach((o) => adminSeenOrderIds.add(o.id));
+            const newestPending = newlyArrived.find((o) => Number(o.statusIndex || 0) === 0);
+            if (newestPending) {
+              startIncomingOrderAlert(newestPending);
+            }
+          }
+          state.allOrders = list;
           state.orders = state.allOrders.filter((o) => String(o.customerEmail || '').toLowerCase() === email);
           renderHome();
           if (state.currentView === 'admin') renderAdmin();

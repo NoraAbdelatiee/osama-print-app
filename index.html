@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=16" />
+  <link rel="stylesheet" href="styles.css?v=17" />
 </head>
 <body>
   <div class="app-stage">
@@ -336,12 +336,15 @@
               </div>
             </div>
 
-            <!-- Page count override for docs -->
+            <!-- Auto-detected page count (with manual override) -->
             <div id="doc-pages-adjust-row" class="page-count-adjust">
-              <span>عدد صفحات الملف (عدّله لو حابب):</span>
+              <div class="page-count-meta">
+                <span class="page-count-label">عدد صفحات الملف</span>
+                <span id="doc-pages-source" class="page-source-badge is-auto">تم الحساب تلقائياً ✓</span>
+              </div>
               <div class="mini-stepper">
                 <button id="btn-pages-plus" type="button" aria-label="زيادة عدد الصفحات">+</button>
-                <input id="input-doc-pages" type="number" min="1" max="500" value="1" aria-label="عدد الصفحات" />
+                <input id="input-doc-pages" type="number" min="1" max="10000" value="1" aria-label="عدد الصفحات" />
                 <button id="btn-pages-minus" type="button" aria-label="تقليل عدد الصفحات">−</button>
               </div>
             </div>
@@ -796,6 +799,19 @@
 
         <div class="orders-scroll">
           <div id="admin-fb-status" class="fb-status-pill is-local" hidden></div>
+          <div id="admin-sound-card" class="admin-sound-card" hidden>
+            <div class="admin-sound-info">
+              <span class="admin-sound-icon" id="admin-sound-icon" aria-hidden="true">🔔</span>
+              <div>
+                <p class="admin-sound-title">صوت الطلبات الجديدة (مثل طلبات)</p>
+                <p class="admin-sound-sub" id="admin-sound-status">اضغطي «تفعيل الصوت» للرن فور وصول أي طلب</p>
+              </div>
+            </div>
+            <div class="admin-sound-actions">
+              <button type="button" id="btn-toggle-order-sound" class="admin-sound-btn is-off">تفعيل الصوت</button>
+              <button type="button" id="btn-test-order-sound" class="admin-sound-test-btn">تجربة الرنة</button>
+            </div>
+          </div>
           <div class="admin-tabs">
             <button type="button" class="admin-tab is-active" data-admin-tab="orders">الطلبات الواردة</button>
             <button type="button" class="admin-tab" data-admin-tab="settings">الأسعار والإعدادات</button>
@@ -979,14 +995,34 @@
     </div>
   </div>
 
+  <!-- Talabat-style Incoming Order Alert Overlay (Admin Only) -->
+  <div id="incoming-order-alert" class="incoming-order-alert" role="alertdialog" aria-live="assertive" hidden>
+    <div class="incoming-order-card">
+      <div class="incoming-order-head">
+        <span class="incoming-bell-pulse" aria-hidden="true">🔔</span>
+        <div style="min-width:0;">
+          <p class="incoming-order-badge">طلب جديد وصل الآن!</p>
+          <p class="incoming-order-code" id="incoming-order-code" dir="ltr">OS-0000</p>
+        </div>
+      </div>
+      <div class="incoming-order-body" id="incoming-order-body"></div>
+      <div class="incoming-order-actions">
+        <button type="button" id="btn-incoming-open" class="btn-primary incoming-btn-accept">عرض الطلب وإيقاف الرنة</button>
+        <button type="button" id="btn-incoming-silence" class="btn-secondary">إيقاف الصوت</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js?v=16"></script>
-  <script src="app.js?v=16"></script>
+  <script src="firebase-config.js?v=17"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
