@@ -19,8 +19,8 @@
   const DEFAULT_CONFIG = {
     brandName: 'مركز أسامة',
     fullName: 'مركز أسامة للطباعة والتصوير',
-    whatsapp: '20106108300',
-    centerPhone: '0106108300',
+    whatsapp: '201061080300',
+    centerPhone: '01061080300',
     etaText: 'توصيل خلال 30 دقيقة',
     deliveryNotice: 'التوصيل السريع متاح خلال 25 - 40 دقيقة داخل نطاق المركز',
     deliveryFee: 15,
@@ -31,8 +31,8 @@
     pricePhotoExtra: 3.0,
     finishingFees: { none: 0, staple: 2, spiral: 15, folder: 5 },
     instapayPhone: '01286111015',
-    instapayHandle: 'pay33@instpay',
-    vfCashNumber: '0106108300',
+    instapayHandle: 'pay33@instapay',
+    vfCashNumber: '01061080300',
     couponCode: 'OSAMA10',
     couponPercent: 10,
     pointsPerEgp: 1,
@@ -780,7 +780,7 @@
     // Customer service call button
     const callBtn = $('#btn-footer-call');
     const callLbl = $('#footer-call-label');
-    const cPhone = String(cfg.centerPhone || '0106108300').trim();
+    const cPhone = String(cfg.centerPhone || '01061080300').trim();
     if (callBtn && callLbl) {
       callBtn.href = `tel:${cPhone.replace(/[^\d+]/g, '')}`;
       callLbl.textContent = cPhone;
@@ -2030,7 +2030,7 @@
           <div class="form-grid-2">
             <div class="field-group">
               <label class="field-label">رقم خدمة العملاء</label>
-              <input name="centerPhone" class="text-input" value="${escapeHtml(c.centerPhone || '0106108300')}" style="direction:ltr;" required />
+              <input name="centerPhone" class="text-input" value="${escapeHtml(c.centerPhone || '01061080300')}" style="direction:ltr;" required />
             </div>
             <div class="field-group">
               <label class="field-label">رقم الواتساب (بكود الدولة)</label>
