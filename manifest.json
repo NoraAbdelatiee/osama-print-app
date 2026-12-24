@@ -9,9 +9,13 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#D3EEFC",
-  "theme_color": "#E61E53",
-  "categories": ["productivity", "shopping", "utilities"],
+  "background_color": "#0C1220",
+  "theme_color": "#AA0203",
+  "categories": [
+    "productivity",
+    "shopping",
+    "utilities"
+  ],
   "icons": [
     {
       "src": "assets/icon-192.png",

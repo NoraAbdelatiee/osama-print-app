@@ -764,7 +764,7 @@
     $('#trust-heading-text').textContent = `التزام ${cfg.brandName} للطباعة`;
     $('#footer-brand-line').textContent = cfg.fullName;
     $('#home-docs-price').textContent = `ابتداءً من ${cfg.priceBw.toFixed(2)} ج.م./صفحة • وجهين ${Number(cfg.priceDoubleSided ?? 1).toFixed(2)} ج.م.`;
-    $('#home-bonus-sub').textContent = `كل ${blockSize} ج.م. = ${blockSize} نقطة • الـ ${blockSize} نقطة بـ ${blockVal} ج.م.`;
+    $('#home-bonus-sub').textContent = `كل ${blockSize} ج = ${blockSize} نقطة • الـ ${blockSize} = ${blockVal} ج`;
     $('#home-bonus-balance').textContent = `${pts} نقطة`;
 
     // Home Address Bar
