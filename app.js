@@ -43,57 +43,6 @@
   /* ----------------------------------------------------------
      Static Catalog Data
      ---------------------------------------------------------- */
-  const STATIONERY_ITEMS = [
-    {
-      id: 'st-pen-blue',
-      name: 'قلم جاف أزرق BIC',
-      price: 10,
-      oldPrice: 12,
-      discountPct: 14,
-      svg: `<svg viewBox="0 0 64 64" fill="none"><g transform="rotate(-35 32 32)"><rect x="26" y="10" width="12" height="36" rx="4" fill="#2563eb"/><rect x="28" y="14" width="3" height="28" rx="1.5" fill="#60a5fa"/><path d="M26 44h12l-6 12-6-12Z" fill="#f3f4f6"/><path d="M30.2 52h3.6L32 56l-1.8-4Z" fill="#1e293b"/><rect x="26" y="8" width="12" height="7" rx="2" fill="#1d4ed8"/></g></svg>`
-    },
-    {
-      id: 'st-pencil-hb',
-      name: 'قلم رصاص HB ستدلر',
-      price: 12,
-      oldPrice: 13.5,
-      discountPct: 9,
-      svg: `<svg viewBox="0 0 64 64" fill="none"><g transform="rotate(-35 32 32)"><rect x="27" y="14" width="10" height="32" fill="#fbbf24"/><rect x="27" y="14" width="3.5" height="32" fill="#f59e0b"/><rect x="27" y="9" width="10" height="5" rx="1.5" fill="#f472b6"/><rect x="27" y="12" width="10" height="3" fill="#94a3b8"/><path d="M27 46h10l-5 10-5-10Z" fill="#fde68a"/><path d="M30.3 52.6h3.4L32 56l-1.7-3.4Z" fill="#334155"/></g></svg>`
-    },
-    {
-      id: 'st-folder-a4',
-      name: 'حزمة 5 دوسيه شفاف A4',
-      price: 25,
-      oldPrice: 25,
-      discountPct: 0,
-      svg: `<svg viewBox="0 0 64 64" fill="none"><rect x="14" y="10" width="36" height="44" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="2.5"/><path d="M14 20h36" stroke="#60a5fa" stroke-width="2"/><rect x="21" y="28" width="22" height="4" rx="2" fill="#93c5fd"/><rect x="21" y="36" width="16" height="4" rx="2" fill="#93c5fd"/><circle cx="19" cy="15" r="1.8" fill="#2563eb"/></svg>`
-    },
-    {
-      id: 'st-stapler',
-      name: 'دباسة صغيرة + دبابيس',
-      price: 45,
-      oldPrice: 51,
-      discountPct: 12,
-      svg: `<svg viewBox="0 0 64 64" fill="none"><rect x="10" y="38" width="44" height="10" rx="4" fill="#334155"/><path d="M12 32c0-6 5-11 11-11h25a6 6 0 0 1 6 6v6H12v-1Z" fill="#e61e53"/><rect x="16" y="33" width="30" height="5" fill="#cbd5e1"/></svg>`
-    },
-    {
-      id: 'st-notebook',
-      name: 'نوت بوك سلك A5',
-      price: 35,
-      oldPrice: 35,
-      discountPct: 0,
-      svg: `<svg viewBox="0 0 64 64" fill="none"><rect x="16" y="9" width="34" height="46" rx="5" fill="#ffe4e6" stroke="#f43f5e" stroke-width="2.2"/><path d="M13 16h6M13 24h6M13 32h6M13 40h6M13 48h6" stroke="#475569" stroke-width="2.8" stroke-linecap="round"/><rect x="25" y="21" width="18" height="4" rx="2" fill="#fb7185"/><rect x="25" y="29" width="14" height="3" rx="1.5" fill="#fda4af"/></svg>`
-    },
-    {
-      id: 'st-sticky',
-      name: 'ملاحظات لاصقة ملونة',
-      price: 20,
-      oldPrice: 20,
-      discountPct: 0,
-      svg: `<svg viewBox="0 0 64 64" fill="none"><rect x="14" y="14" width="34" height="34" rx="4" fill="#fef08a"/><path d="M48 38 38 48V38h10Z" fill="#eab308"/><rect x="20" y="22" width="22" height="3.5" rx="1.7" fill="#ca8a04"/><rect x="20" y="29" width="16" height="3.5" rx="1.7" fill="#eab308"/><rect x="18" y="10" width="30" height="6" rx="2" fill="#fb7185" opacity=".75"/></svg>`
-    }
-  ];
-
   const FAQ_ITEMS = [
     {
       q: 'ما صيغ الملفات المتاحة للطباعة؟',
@@ -1661,11 +1610,10 @@
                 </div>
               </div>`;
           }
-          // Stationery item
-          const st = STATIONERY_ITEMS.find((s) => s.id === item.stationeryId);
+          // Legacy stationery item fallback (if already saved in an older cart)
           return `
             <div class="cart-item-row">
-              <div class="cart-thumb">${st ? st.svg : ''}</div>
+              <div class="cart-thumb"></div>
               <div class="cart-item-info">
                 <p class="cart-item-name">${escapeHtml(item.name)}</p>
                 <p class="cart-item-meta">أدوات مكتبية • ${fmt(item.price)} / قطعة</p>
@@ -1724,44 +1672,6 @@
         });
       });
     }
-
-    // Upsell Shelf
-    const upsell = $('#upsell-carousel');
-    upsell.innerHTML = STATIONERY_ITEMS.map(
-      (st) => `
-      <div class="upsell-card">
-        ${st.discountPct > 0 ? `<div class="upsell-discount">${st.discountPct}%<br/>خصم</div>` : ''}
-        <div class="upsell-art">${st.svg}</div>
-        <p class="upsell-name">${escapeHtml(st.name)}</p>
-        <div class="upsell-bottom">
-          <span class="upsell-price">${st.price} ج.م.</span>
-          <button type="button" class="upsell-add-btn" data-add-st="${st.id}" aria-label="أضف ${escapeHtml(st.name)}">+</button>
-        </div>
-      </div>`
-    ).join('');
-
-    upsell.querySelectorAll('[data-add-st]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const st = STATIONERY_ITEMS.find((s) => s.id === btn.dataset.addSt);
-        if (!st) return;
-        const existing = state.cart.find((i) => i.type === 'stationery' && i.stationeryId === st.id);
-        if (existing) existing.qty += 1;
-        else {
-          state.cart.push({
-            id: uid('st'),
-            type: 'stationery',
-            stationeryId: st.id,
-            name: st.name,
-            price: st.price,
-            oldPrice: st.oldPrice,
-            qty: 1
-          });
-        }
-        persist();
-        renderCart();
-        showToast(`تمت إضافة "${st.name}"`);
-      });
-    });
 
     // Coupon input & feedback
     $('#input-coupon').value = state.appliedCoupon || '';
