@@ -1965,7 +1965,9 @@
       <div class="panel-card">
         <div class="panel-head">
           <h3 class="panel-title">حالة الطلب</h3>
-          ${(!fbDb || isAdminUser()) ? `<button id="btn-sim-next-status" type="button" class="link-dotted" style="color:var(--primary);">تحديث الحالة${fbDb ? '' : ' (تجربة)'}</button>` : ''}
+          ${isAdminUser()
+            ? `<button id="btn-tracking-open-admin" type="button" class="link-dotted" style="color:var(--primary);">إدارة من لوحة المركز</button>`
+            : `<span style="font-size:11px;font-weight:700;color:var(--text-muted);">يتحدث تلقائياً من المركز</span>`}
         </div>
         <div class="timeline">
           ${STATUS_META.map((st, idx) => {
@@ -2027,17 +2029,10 @@
       <button id="btn-new-order-home" type="button" class="btn-secondary" style="width:100%;">طلب طباعة جديد</button>
     `;
 
-    $('#btn-sim-next-status')?.addEventListener('click', () => {
-      if (order.statusIndex < STATUS_META.length - 1) {
-        order.statusIndex += 1;
-        if (fbDb && isAdminUser()) {
-          fbDb.collection('orders').doc(order.id).update({ statusIndex: order.statusIndex }).catch(() => {});
-        }
-        persist();
-        renderTracking();
-      } else {
-        showToast('تم توصيل الطلب بالفعل!');
-      }
+    $('#btn-tracking-open-admin')?.addEventListener('click', () => {
+      if (!isAdminUser()) return;
+      state.adminTab = 'orders';
+      showView('admin');
     });
 
     $('#btn-new-order-home')?.addEventListener('click', () => showView('home'));
@@ -2351,6 +2346,10 @@
 
       ordersTab.querySelectorAll('[data-set-order-status]').forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (!isAdminUser()) {
+            showToast('تحديث حالة الطلب مقتصر على لوحة إدارة المركز فقط');
+            return;
+          }
           const oid = btn.dataset.setOrderStatus;
           const nextIdx = Number(btn.dataset.statusIdx);
           const ordAll = (state.allOrders || []).find((o) => o.id === oid);
