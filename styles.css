@@ -226,10 +226,11 @@ a {
 .hero-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .icon-circle-btn {
+  position: relative;
   width: 38px;
   height: 38px;
   border-radius: 50%;
@@ -693,14 +694,17 @@ a {
 
 /* Floating Cart Pill on Home */
 .floating-cart-bar {
-  position: sticky;
+  position: fixed;
   bottom: 14px;
-  z-index: 20;
-  margin: 0 14px 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100% - 28px), 402px);
+  z-index: 40;
+  margin: 0;
   display: none;
 }
 
-.floating-cart-bar.is-visible {
+#view-home.is-active .floating-cart-bar.is-visible {
   display: block;
 }
 

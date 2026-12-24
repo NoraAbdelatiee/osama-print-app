@@ -346,15 +346,40 @@
   /* ----------------------------------------------------------
      Navigation & Sheets
      ---------------------------------------------------------- */
-  function showView(name) {
-    if (state.currentView !== name) {
-      state.previousView = state.currentView;
+  let lastHomeBackAt = 0;
+  let historyInitialized = false;
+
+  function initHistoryGuard() {
+    if (historyInitialized) return;
+    historyInitialized = true;
+    try {
+      history.replaceState({ osamaApp: true, view: 'home', root: true }, '', '#home');
+      history.pushState({ osamaApp: true, view: 'home', guard: true }, '', '#home');
+    } catch {}
+  }
+
+  function showView(name, opts = {}) {
+    const prev = state.currentView;
+    if (prev !== name) {
+      state.previousView = prev;
     }
     state.currentView = name;
     $$('.view').forEach((v) => v.classList.toggle('is-active', v.id === `view-${name}`));
     const shell = $('#app-shell');
     if (shell) shell.scrollTop = 0;
     window.scrollTo({ top: 0, behavior: 'instant' });
+
+    if (!opts.fromPopState && historyInitialized) {
+      try {
+        if (name !== 'home') {
+          if (history.state?.view !== name || history.state?.sheet) {
+            history.pushState({ osamaApp: true, view: name, sheet: null }, '', `#${name}`);
+          }
+        } else if (prev !== 'home') {
+          history.pushState({ osamaApp: true, view: 'home', guard: true }, '', '#home');
+        }
+      } catch {}
+    }
 
     if (name === 'home') renderHome();
     if (name === 'details') renderDetails();
@@ -368,6 +393,13 @@
   function openSheet(id) {
     const el = document.getElementById(id);
     if (el) el.classList.add('is-open');
+    if (historyInitialized) {
+      try {
+        if (history.state?.sheet !== id) {
+          history.pushState({ osamaApp: true, view: state.currentView, sheet: id }, '', `#${state.currentView}-${id}`);
+        }
+      } catch {}
+    }
     if (id === 'sheet-address') renderAddresses();
     if (id === 'sheet-bonus') renderBonusWallet();
     if (id === 'sheet-track') renderTrackSheet();
@@ -378,6 +410,43 @@
     const el = document.getElementById(id);
     if (el) el.classList.remove('is-open');
   }
+
+  window.addEventListener('popstate', () => {
+    // 1. Incoming order alert overlay takes priority (silence instead of exiting)
+    const alertOverlay = $('#incoming-order-alert');
+    if (alertOverlay && !alertOverlay.hidden) {
+      stopIncomingOrderAlert();
+      try { history.pushState({ osamaApp: true, view: state.currentView, guard: true }, '', `#${state.currentView}`); } catch {}
+      return;
+    }
+
+    // 2. Close any open bottom sheet first and stay on the current screen
+    const openSheetEl = document.querySelector('.sheet-backdrop.is-open');
+    if (openSheetEl) {
+      closeSheet(openSheetEl.id);
+      return;
+    }
+
+    // 3. From any sub-view, always go back to Home instead of exiting the app
+    if (state.currentView !== 'home') {
+      showView('home', { fromPopState: true });
+      try {
+        history.pushState({ osamaApp: true, view: 'home', guard: true }, '', '#home');
+      } catch {}
+      return;
+    }
+
+    // 4. On Home: require double-back within 2.2s to exit (native Android feel)
+    const now = Date.now();
+    if (now - lastHomeBackAt < 2200) {
+      return;
+    }
+    lastHomeBackAt = now;
+    try {
+      history.pushState({ osamaApp: true, view: 'home', guard: true }, '', '#home');
+    } catch {}
+    showToast('اضغط رجوع مرة أخرى للخروج');
+  });
 
   /* ----------------------------------------------------------
      Pricing Engine
@@ -735,6 +804,14 @@
     }
 
     renderAuthUI();
+
+    // Cart count dot (topbar)
+    const cartCount = state.cart.reduce((sum, i) => sum + (i.type === 'print' ? 1 : Number(i.qty || 1)), 0);
+    const cartDot = $('#cart-count-dot');
+    if (cartDot) {
+      cartDot.textContent = String(cartCount);
+      cartDot.hidden = cartCount === 0;
+    }
 
     // Orders count dot
     const activeCount = state.orders.length;
@@ -2553,6 +2630,7 @@
     $('#btn-home-address')?.addEventListener('click', () => openSheet('sheet-address'));
     $('#btn-open-track-sheet')?.addEventListener('click', () => openSheet('sheet-track'));
     $('#btn-orders-track-code')?.addEventListener('click', () => openSheet('sheet-track'));
+    $('#btn-open-cart')?.addEventListener('click', () => showView('cart'));
     $('#btn-open-orders').addEventListener('click', () => showView('orders'));
 
     $('#form-track-order')?.addEventListener('submit', async (e) => {
@@ -2988,6 +3066,7 @@
   }
 
   // Initialize
+  initHistoryGuard();
   bindEvents();
   renderHome();
   startFirebaseSync();

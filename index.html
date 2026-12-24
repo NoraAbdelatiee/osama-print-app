@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20" />
+  <link rel="stylesheet" href="styles.css?v=21" />
 </head>
 <body>
   <div class="app-stage">
@@ -39,6 +39,15 @@
                 <span id="auth-chip-label">دخول</span>
               </button>
 
+              <button id="btn-open-cart" class="icon-circle-btn" type="button" aria-label="السلة" title="السلة">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="9" cy="20" r="1.5"/>
+                  <circle cx="17" cy="20" r="1.5"/>
+                  <path d="M3 4h2l2.4 10.6a1.5 1.5 0 0 0 1.5 1.2h8.5a1.5 1.5 0 0 0 1.5-1.1L21 7H6"/>
+                </svg>
+                <span id="cart-count-dot" class="icon-badge-dot" hidden>0</span>
+              </button>
+
               <button id="btn-open-orders" class="icon-circle-btn" type="button" aria-label="طلباتي" title="طلباتي">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
@@ -54,14 +63,6 @@
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
                 </svg>
               </button>
-            </div>
-
-            <div class="delivery-chip">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9"/>
-                <path d="M12 7v5l3 2"/>
-              </svg>
-              <span id="hero-eta-text">توصيل خلال 30 دقيقة</span>
             </div>
 
             <button id="btn-toggle-search" class="icon-circle-btn" type="button" aria-label="بحث" title="ابحث في الخدمات والأسئلة">
@@ -82,9 +83,16 @@
             </div>
           </div>
 
-          <div class="hero-visual">
+          <div class="hero-visual" style="flex-direction:column; gap:10px;">
             <h1 id="hero-brand-name" class="sr-only">مركز أسامة للطباعة والتصوير</h1>
             <img src="assets/osama-logo.webp" alt="شعار مركز أسامة للطباعة والتصوير" class="hero-logo-main" />
+            <div class="delivery-chip">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 7v5l3 2"/>
+              </svg>
+              <span id="hero-eta-text">توصيل خلال 30 دقيقة</span>
+            </div>
           </div>
         </header>
 
@@ -1016,7 +1024,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js?v=20"></script>
-  <script src="app.js?v=20"></script>
+  <script src="firebase-config.js?v=21"></script>
+  <script src="app.js?v=21"></script>
 </body>
 </html>
