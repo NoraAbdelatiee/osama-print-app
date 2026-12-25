@@ -22,9 +22,11 @@
     whatsapp: '201061080300',
     centerPhone: '01061080300',
     etaText: 'توصيل خلال 30 دقيقة',
-    deliveryNotice: 'التوصيل السريع متاح خلال 25 - 40 دقيقة داخل نطاق المركز',
+    deliveryNotice: 'توصيل سريع داخل المركز • ومتاح شحن لجميع محافظات مصر',
     deliveryFee: 15,
     freeDeliveryThreshold: 150,
+    governorateDeliveryFee: 50,
+    governorateEtaText: 'شحن خلال 2 - 4 أيام عمل',
     priceBw: 0.65,
     priceColor: 0.65,
     priceDoubleSided: 1.0,
@@ -38,6 +40,22 @@
     pointsBlockSize: 1000,
     pointsBlockValueEgp: 50,
     googleClientId: ''
+  };
+
+  const EGYPT_GOVERNORATES = [
+    'القاهرة', 'الجيزة', 'الإسكندرية', 'القليوبية', 'الدقهلية',
+    'الشرقية', 'الغربية', 'المنوفية', 'البحيرة', 'كفر الشيخ',
+    'دمياط', 'بورسعيد', 'الإسماعيلية', 'السويس', 'الفيوم',
+    'بني سويف', 'المنيا', 'أسيوط', 'سوهاج', 'قنا',
+    'الأقصر', 'أسوان', 'البحر الأحمر', 'الوادي الجديد', 'مطروح',
+    'شمال سيناء', 'جنوب سيناء'
+  ];
+  const CRM_TEMPLATE_KEY = 'osama_crm_offer_template_v1';
+  const VIP_MIN_POINTS = 500;
+  const VIP_MIN_SPEND = 500;
+  const CRM_PRESETS = {
+    vip: 'أهلاً {الاسم} 👑 أنت من عملاء VIP المميزين في مركز أسامة للطباعة والتصوير! رصيدك الحالي {النقاط} نقطة. خصم حصري ليك بكود {الكود} على طلبك القادم ✨',
+    general: 'أهلاً {الاسم} 🌟 عرض خاص من مركز أسامة للطباعة والتصوير! استخدم كود {الكود} لخصم 10% على الطباعة والتوصيل السريع داخل المركز وشحن لجميع المحافظات.'
   };
 
   /* ----------------------------------------------------------
@@ -146,6 +164,7 @@
   let fbDb = null;
   let fbOrdersUnsub = null;
   let fbUserUnsub = null;
+  let fbUsersUnsub = null;
   if (fbEnabled) {
     try {
       fbApp = firebase.apps?.length ? firebase.app() : firebase.initializeApp(fbCfg);
@@ -186,7 +205,15 @@
     useBonus: false,
     activeOrderId: null,
     adminTab: 'orders',
-    uploadCancelled: false
+    uploadCancelled: false,
+    instapayProofUrl: '',
+    instapayProofName: '',
+    allUsers: [],
+    crmFilter: 'all',
+    crmSearch: '',
+    lastSettingsSavedAt: '',
+    lastSettingsSavedMode: '',
+    lastSettingsSavedMsg: ''
   };
 
   function buildLeanCart() {
@@ -227,7 +254,11 @@
       if (state.user?.email) {
         localStorage.setItem(userDataKey(state.user.email), JSON.stringify(userPayload));
         if (fbDb && fbAuth?.currentUser) {
-          fbDb.collection('users').doc(state.user.email.toLowerCase()).set({
+          const selAddr = state.addresses.find((a) => a.id === state.selectedAddressId) || state.addresses[0];
+          const realPhone = (selAddr && selAddr.id !== 'addr-default' && selAddr.phone && selAddr.phone !== '01012345678')
+            ? String(selAddr.phone).trim()
+            : '';
+          const profileUpdate = {
             email: state.user.email.toLowerCase(),
             name: state.user.name,
             picture: state.user.picture || '',
@@ -236,7 +267,9 @@
             bonusPoints: userPayload.bonusPoints,
             bonusHistory: userPayload.bonusHistory,
             updatedAtMs: Date.now()
-          }, { merge: true }).catch(() => {});
+          };
+          if (realPhone) profileUpdate.phone = realPhone;
+          fbDb.collection('users').doc(state.user.email.toLowerCase()).set(profileUpdate, { merge: true }).catch(() => {});
         }
       }
 
@@ -292,6 +325,8 @@
   function signOutUser() {
     if (fbOrdersUnsub) { try { fbOrdersUnsub(); } catch {} fbOrdersUnsub = null; }
     if (fbUserUnsub) { try { fbUserUnsub(); } catch {} fbUserUnsub = null; }
+    if (fbUsersUnsub) { try { fbUsersUnsub(); } catch {} fbUsersUnsub = null; }
+    state.allUsers = [];
     if (fbAuth) {
       fbAuth.signOut().catch(() => {});
     }
@@ -317,13 +352,198 @@
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
   let toastTimer = null;
-  function showToast(msg) {
+  function showToast(msg, variant = 'default', duration = 2800) {
     const el = $('#toast');
     if (!el) return;
     el.textContent = msg;
+    el.classList.remove('is-success', 'is-error');
+    if (variant === 'success') el.classList.add('is-success');
+    if (variant === 'error') el.classList.add('is-error');
     el.classList.add('is-show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('is-show'), 2600);
+    toastTimer = setTimeout(() => el.classList.remove('is-show'), duration);
+  }
+
+  function compressProofImage(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('تعذر قراءة الصورة'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('ملف الصورة غير صالح'));
+        img.onload = () => {
+          const attempts = [
+            { maxSide: 960, quality: 0.74 },
+            { maxSide: 760, quality: 0.58 },
+            { maxSide: 620, quality: 0.50 }
+          ];
+          let dataUrl = '';
+          for (const a of attempts) {
+            const scale = Math.min(1, a.maxSide / Math.max(img.width, img.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            dataUrl = canvas.toDataURL('image/jpeg', a.quality);
+            if (dataUrl.length <= 280000) break;
+          }
+          resolve(dataUrl);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openProofLightbox(url, title = 'سكرين شوت التحويل') {
+    const modal = $('#proof-lightbox');
+    const img = $('#proof-lightbox-img');
+    const titleEl = $('#proof-lightbox-title');
+    if (!modal || !img || !url) return;
+    img.src = url;
+    if (titleEl) titleEl.textContent = title;
+    modal.hidden = false;
+  }
+
+  function closeProofLightbox() {
+    const modal = $('#proof-lightbox');
+    if (modal) modal.hidden = true;
+  }
+
+  function normalizeEgyptPhone(raw) {
+    const map = { '٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9','۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9' };
+    let d = String(raw || '').replace(/[٠-٩۰-۹]/g, (ch) => map[ch] || ch).replace(/\D/g, '');
+    if (!d) return '';
+    if (d.startsWith('00')) d = d.slice(2);
+    if (d.startsWith('201') && d.length === 12) return d;
+    if (d.startsWith('01') && d.length === 11) return '2' + d;
+    if (d.startsWith('1') && d.length === 10) return '20' + d;
+    return d.length >= 10 ? d : '';
+  }
+
+  function displayEgyptPhone(raw) {
+    const n = normalizeEgyptPhone(raw);
+    if (n.startsWith('201') && n.length === 12) return '0' + n.slice(2);
+    return n || String(raw || '').trim();
+  }
+
+  function escapeCsvCell(v) {
+    let s = String(v ?? '').replace(/\r?\n/g, ' ');
+    if (/^[=+\-@]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+
+  function getCrmOfferTemplate() {
+    try {
+      return localStorage.getItem(CRM_TEMPLATE_KEY) || CRM_PRESETS.vip;
+    } catch {
+      return CRM_PRESETS.vip;
+    }
+  }
+
+  function renderOfferMessage(tpl, customer) {
+    return String(tpl || '')
+      .replaceAll('{الاسم}', customer.name || 'عميلنا العزيز')
+      .replaceAll('{النقاط}', String(customer.bonusPoints || 0))
+      .replaceAll('{الكود}', state.config.couponCode || 'OSAMA10');
+  }
+
+  function buildCustomerDirectory() {
+    const byKey = new Map();
+    const upsert = (key, data) => {
+      const existing = byKey.get(key) || {
+        key,
+        name: '',
+        email: '',
+        phone: '',
+        waPhone: '',
+        hasUserDoc: false,
+        bonusPoints: 0,
+        earnedFromOrders: 0,
+        ordersCount: 0,
+        totalSpend: 0,
+        lastOrderAtMs: 0,
+        lastGovernorate: ''
+      };
+      if (data.hasUserDoc) existing.hasUserDoc = true;
+      if (data.name && (!existing.name || existing.name === 'عميل زائر')) existing.name = data.name;
+      if (data.email && !existing.email) existing.email = data.email;
+      const wa = normalizeEgyptPhone(data.phone);
+      if (wa && !existing.waPhone) {
+        existing.waPhone = wa;
+        existing.phone = displayEgyptPhone(wa);
+      }
+      if (Number.isFinite(Number(data.bonusPoints))) {
+        existing.bonusPoints = Math.max(existing.bonusPoints, Math.round(Number(data.bonusPoints)));
+      }
+      if (data.addOrder) {
+        existing.ordersCount += 1;
+        existing.totalSpend += Number(data.orderSpend || 0);
+        existing.earnedFromOrders += Math.max(0, Math.round(Number(data.orderEarnedPts || 0)));
+        if (Number(data.orderAtMs || 0) >= existing.lastOrderAtMs) {
+          existing.lastOrderAtMs = Number(data.orderAtMs || 0);
+          if (data.governorate) existing.lastGovernorate = data.governorate;
+        }
+      }
+      byKey.set(key, existing);
+    };
+
+    (state.allUsers || []).forEach((u) => {
+      const email = String(u.email || '').trim().toLowerCase();
+      if (!email || email === ADMIN_EMAIL) return;
+      const addrPhone = Array.isArray(u.addresses)
+        ? (u.addresses.find((a) => a.id !== 'addr-default' && a.phone && a.phone !== '01012345678')?.phone || '')
+        : '';
+      upsert(`email:${email}`, {
+        hasUserDoc: true,
+        name: u.name || email.split('@')[0],
+        email,
+        phone: u.phone || addrPhone,
+        bonusPoints: u.bonusPoints || 0
+      });
+    });
+
+    (state.allOrders || state.orders || []).forEach((ord) => {
+      const email = String(ord.customerEmail || '').trim().toLowerCase();
+      if (email === ADMIN_EMAIL) return;
+      const rawPhone = ord.address?.phone || '';
+      const wa = normalizeEgyptPhone(rawPhone);
+      const isValidEmail = email.includes('@');
+      if (!isValidEmail && !wa) return;
+      const key = isValidEmail ? `email:${email}` : `phone:${wa}`;
+      const gov = ord.address?.zone === 'governorate' ? (ord.address?.governorate || '') : '';
+      upsert(key, {
+        name: ord.customerName && ord.customerName !== 'عميل زائر' ? ord.customerName : (ord.address?.label || 'عميل'),
+        email: isValidEmail ? email : '',
+        phone: rawPhone,
+        bonusPoints: 0,
+        addOrder: true,
+        orderEarnedPts: Number(ord.totals?.earnedPoints || 0),
+        orderSpend: Number(ord.totals?.grandTotal || 0),
+        orderAtMs: Number(ord.createdAtMs || 0),
+        governorate: gov
+      });
+    });
+
+    return Array.from(byKey.values())
+      .map((c) => {
+        const pts = c.hasUserDoc ? c.bonusPoints : Math.max(c.bonusPoints, c.earnedFromOrders);
+        return {
+          ...c,
+          bonusPoints: pts,
+          name: c.name || (c.email ? c.email.split('@')[0] : 'عميل مركز أسامة'),
+          totalSpend: Math.round(c.totalSpend * 100) / 100,
+          isVip: pts >= VIP_MIN_POINTS || c.totalSpend >= VIP_MIN_SPEND
+        };
+      })
+      .sort((a, b) => {
+        if (a.isVip !== b.isVip) return a.isVip ? -1 : 1;
+        if (b.bonusPoints !== a.bonusPoints) return b.bonusPoints - a.bonusPoints;
+        return b.totalSpend - a.totalSpend;
+      });
   }
 
   function fmt(num) {
@@ -416,6 +636,14 @@
     const alertOverlay = $('#incoming-order-alert');
     if (alertOverlay && !alertOverlay.hidden) {
       stopIncomingOrderAlert();
+      try { history.pushState({ osamaApp: true, view: state.currentView, guard: true }, '', `#${state.currentView}`); } catch {}
+      return;
+    }
+
+    // 1B. Close InstaPay proof lightbox if open
+    const proofLb = $('#proof-lightbox');
+    if (proofLb && !proofLb.hidden) {
+      closeProofLightbox();
       try { history.pushState({ osamaApp: true, view: state.currentView, guard: true }, '', `#${state.currentView}`); } catch {}
       return;
     }
@@ -523,9 +751,14 @@
       couponDiscount = Math.round(printSubtotal * (Number(cfg.couponPercent || 10) / 100) * 100) / 100;
     }
 
-    let deliveryFee = state.cart.length > 0 ? Number(cfg.deliveryFee) : 0;
+    const selAddr = getSelectedAddress();
+    const isGovernorate = selAddr?.zone === 'governorate';
+    const governorate = isGovernorate ? (selAddr.governorate || 'محافظة أخرى') : '';
+    let deliveryFee = state.cart.length > 0
+      ? Number(isGovernorate ? (cfg.governorateDeliveryFee ?? 50) : cfg.deliveryFee)
+      : 0;
     let deliverySavings = 0;
-    if (subtotal >= Number(cfg.freeDeliveryThreshold) && subtotal > 0) {
+    if (!isGovernorate && subtotal >= Number(cfg.freeDeliveryThreshold) && subtotal > 0) {
       deliverySavings = deliveryFee;
       deliveryFee = 0;
     }
@@ -556,6 +789,8 @@
       stationerySubtotal,
       subtotal,
       deliveryFee,
+      isGovernorate,
+      governorate,
       couponDiscount,
       pointsUsed,
       bonusUsed,
@@ -768,11 +1003,16 @@
     $('#home-bonus-balance').textContent = `${pts} نقطة`;
 
     // Home Address Bar
+    const heroEtaEl = $('#hero-eta-text');
+    if (heroEtaEl) {
+      heroEtaEl.textContent = `${cfg.etaText} • شحن محافظات`;
+    }
     const addr = getSelectedAddress();
     const homeAddrEl = $('#home-address-label');
     if (homeAddrEl) {
+      const govSuffix = addr?.zone === 'governorate' && addr.governorate ? ` (${addr.governorate})` : '';
       homeAddrEl.textContent = addr
-        ? `التوصيل إلى: ${addr.label} - ${addr.street}`
+        ? `التوصيل إلى: ${addr.label}${govSuffix} - ${addr.street}`
         : 'اختر عنوان التوصيل';
     }
 
@@ -1622,8 +1862,14 @@
 
   function renderCart() {
     const cfg = state.config;
-    $('#cart-eta-label').textContent = cfg.etaText;
-    $('#cart-delivery-notice').textContent = cfg.deliveryNotice;
+    const cartAddr = getSelectedAddress();
+    const cartIsGov = cartAddr?.zone === 'governorate';
+    $('#cart-eta-label').textContent = cartIsGov
+      ? (cfg.governorateEtaText || 'شحن خلال 2 - 4 أيام عمل')
+      : cfg.etaText;
+    $('#cart-delivery-notice').textContent = cartIsGov
+      ? `🚚 شحن محافظات إلى ${cartAddr.governorate || 'محافظتك'} • رسوم الشحن ${fmt(cfg.governorateDeliveryFee ?? 50)} (${cfg.governorateEtaText || 'شحن خلال 2 - 4 أيام عمل'})`
+      : cfg.deliveryNotice;
 
     const totals = calcCartTotals();
     const banner = $('#cart-savings-banner');
@@ -1764,8 +2010,9 @@
 
     // Address display
     const addr = getSelectedAddress();
+    const addrGovTag = addr?.zone === 'governorate' && addr.governorate ? ` [${addr.governorate}]` : '';
     $('#cart-address-label').textContent = addr
-      ? `${addr.label} - ${addr.street}${addr.details ? ` (${addr.details})` : ''}`
+      ? `${addr.label}${addrGovTag} - ${addr.street}${addr.details ? ` (${addr.details})` : ''}`
       : 'اختر عنوان التوصيل';
 
     const payBtn = $('#btn-go-payment');
@@ -1821,7 +2068,7 @@
         (addr) => `
       <button type="button" class="saved-addr-card ${addr.id === state.selectedAddressId ? 'is-selected' : ''}" data-pick-addr="${addr.id}">
         <div style="flex:1; min-width:0;">
-          <div style="font-size:13.5px; font-weight:800; color:var(--text-main);">${escapeHtml(addr.label)} • <span style="direction:ltr; display:inline-block;">${escapeHtml(addr.phone)}</span></div>
+          <div style="font-size:13.5px; font-weight:800; color:var(--text-main);">${escapeHtml(addr.label)}${addr.zone === 'governorate' ? `<span class="gov-badge">🚚 ${escapeHtml(addr.governorate || 'محافظة')}</span>` : ''} • <span style="direction:ltr; display:inline-block;">${escapeHtml(addr.phone)}</span></div>
           <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(addr.street)} ${addr.details ? `— ${escapeHtml(addr.details)}` : ''}</div>
           ${addr.note ? `<div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeHtml(addr.note)}</div>` : ''}
         </div>
@@ -1873,6 +2120,12 @@
     $('#bill-print').textContent = fmt(totals.printSubtotal);
     $('#bill-stationery-row').hidden = totals.stationerySubtotal <= 0;
     $('#bill-stationery').textContent = fmt(totals.stationerySubtotal);
+    const delLbl = $('#bill-delivery-label');
+    if (delLbl) {
+      delLbl.textContent = totals.isGovernorate
+        ? `شحن محافظات (${totals.governorate})`
+        : 'رسوم التوصيل';
+    }
     $('#bill-delivery').textContent = totals.deliveryFee === 0 ? 'مجاني' : fmt(totals.deliveryFee);
     $('#bill-discount-row').hidden = totals.couponDiscount <= 0;
     $('#bill-discount').innerHTML = `<span dir="ltr">-${totals.couponDiscount.toFixed(2)}</span> ج.م.`;
@@ -1881,7 +2134,28 @@
     $('#bill-bonus-used').innerHTML = `<span dir="ltr">-${totals.bonusUsed.toFixed(2)}</span> ج.م.`;
     $('#bill-total').textContent = fmt(totals.grandTotal);
     $('#bill-bonus-earn-note').innerHTML = `هتكسب <span dir="ltr">+${totals.earnedPoints}</span> نقطة (تساوي ${fmt(totals.earnedBonusEgp)}) بعد إتمام الطلب!`;
-    $('#btn-place-order').textContent = `تأكيد وإرسال الطلب • ${fmt(totals.grandTotal)}`;
+    const hasProof = Boolean(state.instapayProofUrl);
+    const proofBox = $('#instapay-proof-box');
+    const proofDrop = $('#btn-upload-instapay-proof');
+    const proofWrap = $('#instapay-proof-preview-wrap');
+    const proofThumb = $('#instapay-proof-thumb');
+    const proofName = $('#instapay-proof-name');
+    const proofErr = $('#instapay-proof-error');
+    if (proofBox && proofDrop && proofWrap) {
+      proofDrop.hidden = hasProof;
+      proofWrap.hidden = !hasProof;
+      proofBox.classList.toggle('is-attached', hasProof);
+      if (hasProof) {
+        proofBox.classList.remove('is-error');
+        if (proofErr) proofErr.hidden = true;
+        if (proofThumb) proofThumb.src = state.instapayProofUrl;
+        if (proofName) proofName.textContent = state.instapayProofName || 'instapay-proof.jpg';
+      }
+    }
+    const needsProof = state.paymentMethod === 'instapay' && !hasProof;
+    $('#btn-place-order').textContent = needsProof
+      ? 'أرفق سكرين شوت التحويل لإرسال الطلب'
+      : `تأكيد وإرسال الطلب • ${fmt(totals.grandTotal)}`;
   }
 
   function placeOrder() {
@@ -1890,6 +2164,20 @@
     if (!addr) {
       openSheet('sheet-address');
       showToast('من فضلك اختر عنوان التوصيل أولًا');
+      return;
+    }
+
+    if (state.paymentMethod === 'instapay' && !state.instapayProofUrl) {
+      const box = $('#instapay-proof-box');
+      const err = $('#instapay-proof-error');
+      if (box) {
+        box.classList.remove('is-error');
+        void box.offsetWidth;
+        box.classList.add('is-error');
+        box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (err) err.hidden = false;
+      showToast('إجباري إرفاق سكرين شوت تحويل InstaPay لإرسال الطلب', 'error', 3600);
       return;
     }
 
@@ -1937,6 +2225,8 @@
       createdAtMs: Date.now(),
       statusIndex: 0,
       paymentLabel: payLabels[state.paymentMethod] || 'نقداً عند الاستلام',
+      instapayProofUrl: state.paymentMethod === 'instapay' ? state.instapayProofUrl : '',
+      instapayProofName: state.paymentMethod === 'instapay' ? state.instapayProofName : '',
       address: { ...addr },
       items: state.cart.map((item) => ({
         ...item,
@@ -1958,6 +2248,10 @@
     state.cart = [];
     state.appliedCoupon = '';
     state.useBonus = false;
+    state.instapayProofUrl = '';
+    state.instapayProofName = '';
+    const refInput = $('#input-instapay-ref');
+    if (refInput) refInput.value = '';
     persist();
     showToast(`تم تسجيل طلبك ${orderNum} وكسبت +${totals.earnedPoints} نقطة!`);
     showView('tracking');
@@ -1988,8 +2282,10 @@
 
     lines.push(
       `----------------`,
+      order.address?.zone === 'governorate' ? `نوع التوصيل: شحن محافظات (${order.address.governorate || 'محافظة أخرى'})` : 'نوع التوصيل: داخل نطاق المركز',
       `العنوان: ${order.address.label} - ${order.address.street} ${order.address.details || ''}`,
       `الموبايل: ${order.address.phone}`,
+      order.instapayProofUrl ? `إثبات الدفع: مرفق سكرين شوت InstaPay داخل التطبيق` : '',
       order.address.note ? `ملاحظات المندوب: ${order.address.note}` : '',
       order.totals.pointsUsed > 0
         ? `استبدال نقاط البونص: ${order.totals.pointsUsed} نقطة (-${fmt(order.totals.bonusUsed)})`
@@ -2027,7 +2323,7 @@
           </svg>
         </div>
         <h2>تم استلام طلبك بنجاح!</h2>
-        <p>${escapeHtml(state.config.etaText)} • ${escapeHtml(order.createdAt)}</p>
+        <p>${escapeHtml(order.totals?.isGovernorate ? (state.config.governorateEtaText || 'شحن خلال 2 - 4 أيام عمل') : state.config.etaText)} • ${escapeHtml(order.createdAt)}</p>
         <div class="order-code-pill">${escapeHtml(order.code)}</div>
       </div>
 
@@ -2068,7 +2364,7 @@
 
       <div class="panel-card">
         <h3 class="panel-title" style="margin-bottom:6px; font-size:14.5px;">عنوان التوصيل</h3>
-        <div style="font-size:13px;font-weight:800;color:var(--text-main);">${escapeHtml(order.address?.label || 'العنوان')} • <span dir="ltr">${escapeHtml(order.address?.phone || '')}</span></div>
+        <div style="font-size:13px;font-weight:800;color:var(--text-main);">${escapeHtml(order.address?.label || 'العنوان')}${order.address?.zone === 'governorate' ? `<span class="gov-badge">🚚 ${escapeHtml(order.address.governorate || 'شحن محافظات')}</span>` : ''} • <span dir="ltr">${escapeHtml(order.address?.phone || '')}</span></div>
         <div style="font-size:12.2px;color:var(--text-secondary);margin-top:2px;">${escapeHtml(order.address?.street || '')}${order.address?.details ? ` — ${escapeHtml(order.address.details)}` : ''}</div>
         ${order.address?.note ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">ملاحظة للمندوب: ${escapeHtml(order.address.note)}</div>` : ''}
       </div>
@@ -2094,6 +2390,20 @@
           <span>الإجمالي (${escapeHtml(order.paymentLabel)})</span>
           <span>${fmt(order.totals.grandTotal)}</span>
         </div>
+        ${
+          order.instapayProofUrl
+            ? `<div class="order-proof-strip">
+                <div class="order-proof-strip-left">
+                  <img src="${order.instapayProofUrl}" alt="إثبات تحويل InstaPay" />
+                  <div>
+                    <div class="order-proof-strip-title">✓ سكرين شوت InstaPay مرفق</div>
+                    <div class="order-proof-strip-sub">${escapeHtml(order.instapayProofName || 'اضغط لعرض الإيصال بالحجم الكامل')}</div>
+                  </div>
+                </div>
+                <button type="button" class="order-proof-open-btn" data-open-proof-src="${escapeHtml(order.id)}">عرض</button>
+              </div>`
+            : ''
+        }
       </div>
 
       <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp">
@@ -2112,6 +2422,11 @@
       showView('admin');
     });
 
+    container.querySelectorAll('[data-open-proof-src]').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (order.instapayProofUrl) openProofLightbox(order.instapayProofUrl, `إثبات تحويل الطلب ${order.code}`);
+      });
+    });
     $('#btn-new-order-home')?.addEventListener('click', () => showView('home'));
   }
 
@@ -2347,6 +2662,7 @@
   function renderAdmin() {
     const tabsBar = $('#view-admin .admin-tabs');
     const ordersTab = $('#admin-tab-orders');
+    const customersTab = $('#admin-tab-customers');
     const settingsTab = $('#admin-tab-settings');
     const fbBadge = $('#admin-fb-status');
 
@@ -2354,6 +2670,7 @@
       if (fbBadge) fbBadge.hidden = true;
       renderAdminSoundCard();
       if (tabsBar) tabsBar.hidden = true;
+      if (customersTab) customersTab.hidden = true;
       settingsTab.hidden = true;
       ordersTab.hidden = false;
       ordersTab.innerHTML = `
@@ -2385,6 +2702,7 @@
     if (tabsBar) tabsBar.hidden = false;
     $$('.admin-tab').forEach((t) => t.classList.toggle('is-active', t.dataset.adminTab === state.adminTab));
     ordersTab.hidden = state.adminTab !== 'orders';
+    if (customersTab) customersTab.hidden = state.adminTab !== 'customers';
     settingsTab.hidden = state.adminTab !== 'settings';
 
     if (state.adminTab === 'orders') {
@@ -2406,11 +2724,25 @@
                 العميل: ${escapeHtml(order.customerName || 'زائر')} • <span dir="ltr">${escapeHtml(order.customerEmail || '-')}</span>
               </div>
               <div style="font-size:12px; color:var(--text-secondary);">
-                ${escapeHtml(order.address.label)}: ${escapeHtml(order.address.street)} — ${escapeHtml(order.address.phone)}
+                ${escapeHtml(order.address.label)}: ${escapeHtml(order.address.street)}${order.address.zone === 'governorate' ? ` <span class="gov-badge">🚚 ${escapeHtml(order.address.governorate || 'شحن محافظات')}</span>` : ''} — <span dir="ltr">${escapeHtml(order.address.phone)}</span>
               </div>
               <div style="font-size:12px; color:var(--text-main); font-weight:700;">
                 الإجمالي: ${fmt(order.totals.grandTotal)} • ${escapeHtml(order.paymentLabel)}
               </div>
+              ${
+                order.instapayProofUrl
+                  ? `<div class="order-proof-strip">
+                      <div class="order-proof-strip-left">
+                        <img src="${order.instapayProofUrl}" alt="إثبات تحويل ${escapeHtml(order.code)}" />
+                        <div>
+                          <div class="order-proof-strip-title">✓ إثبات تحويل InstaPay</div>
+                          <div class="order-proof-strip-sub">${escapeHtml(order.instapayProofName || 'مرفق من العميل')}</div>
+                        </div>
+                      </div>
+                      <button type="button" class="order-proof-open-btn" data-admin-proof-id="${escapeHtml(order.id)}">فحص الإيصال</button>
+                    </div>`
+                  : ''
+              }
               <div class="chips-row" style="margin-top:4px;">
                 ${STATUS_META.map(
                   (m, idx) =>
@@ -2420,6 +2752,15 @@
             </div>`;
         })
         .join('');
+
+      ordersTab.querySelectorAll('[data-admin-proof-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = allList.find((o) => o.id === btn.dataset.adminProofId);
+          if (target?.instapayProofUrl) {
+            openProofLightbox(target.instapayProofUrl, `إثبات تحويل الطلب ${target.code}`);
+          }
+        });
+      });
 
       ordersTab.querySelectorAll('[data-set-order-status]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2453,9 +2794,208 @@
           showToast(`تم تحديث حالة الطلب ${(ordAll || ordMine)?.code || ''}`);
         });
       });
+    } else if (state.adminTab === 'customers' && customersTab) {
+      const allCustomers = buildCustomerDirectory();
+      const vipCount = allCustomers.filter((c) => c.isVip).length;
+      const totalPts = allCustomers.reduce((sum, c) => sum + Number(c.bonusPoints || 0), 0);
+      const tpl = getCrmOfferTemplate();
+
+      const getFiltered = () => {
+        const q = String(state.crmSearch || '').trim().toLowerCase();
+        return allCustomers.filter((c) => {
+          if (state.crmFilter === 'vip' && !c.isVip) return false;
+          if (state.crmFilter === 'whatsapp' && !c.waPhone) return false;
+          if (!q) return true;
+          return (
+            String(c.name || '').toLowerCase().includes(q) ||
+            String(c.phone || '').toLowerCase().includes(q) ||
+            String(c.email || '').toLowerCase().includes(q) ||
+            String(c.lastGovernorate || '').toLowerCase().includes(q)
+          );
+        });
+      };
+
+      customersTab.innerHTML = `
+        <div class="crm-kpi-grid">
+          <div class="crm-kpi-card">
+            <span class="crm-kpi-val">${allCustomers.length}</span>
+            <span class="crm-kpi-lbl">إجمالي العملاء</span>
+          </div>
+          <div class="crm-kpi-card is-vip">
+            <span class="crm-kpi-val">👑 ${vipCount}</span>
+            <span class="crm-kpi-lbl">عملاء VIP</span>
+          </div>
+          <div class="crm-kpi-card">
+            <span class="crm-kpi-val">${totalPts}</span>
+            <span class="crm-kpi-lbl">إجمالي النقاط</span>
+          </div>
+        </div>
+
+        <div class="panel-card crm-template-card">
+          <div class="crm-template-head">
+            <strong style="font-size:13px;color:var(--text-main);">رسالة عروض الواتساب</strong>
+            <div class="crm-preset-row">
+              <button type="button" class="crm-preset-btn is-vip" data-crm-preset="vip">قالب VIP</button>
+              <button type="button" class="crm-preset-btn" data-crm-preset="general">عرض عام</button>
+            </div>
+          </div>
+          <textarea id="crm-offer-template" class="text-input" rows="3" style="resize:vertical;line-height:1.55;">${escapeHtml(tpl)}</textarea>
+          <p class="crm-tpl-hint">المتغيرات التلقائية: <strong>{الاسم}</strong> • <strong>{النقاط}</strong> • <strong>{الكود}</strong> — معيار VIP: ${VIP_MIN_POINTS} نقطة أو إنفاق ${VIP_MIN_SPEND} ج.م.</p>
+        </div>
+
+        <div class="panel-card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">
+          <input id="crm-search-input" type="search" class="text-input" value="${escapeHtml(state.crmSearch || '')}" placeholder="ابحث بالاسم أو رقم الموبايل أو المحافظة..." />
+          <div class="chips-row">
+            <button type="button" class="choice-chip ${state.crmFilter === 'all' ? 'is-selected' : ''}" data-crm-filter="all">الكل (${allCustomers.length})</button>
+            <button type="button" class="choice-chip ${state.crmFilter === 'vip' ? 'is-selected' : ''}" data-crm-filter="vip">👑 عملاء VIP (${vipCount})</button>
+            <button type="button" class="choice-chip ${state.crmFilter === 'whatsapp' ? 'is-selected' : ''}" data-crm-filter="whatsapp">لديهم واتساب (${allCustomers.filter((c) => c.waPhone).length})</button>
+          </div>
+        </div>
+
+        <div class="crm-bulk-row">
+          <button type="button" id="btn-crm-copy-phones" class="crm-bulk-btn is-dark">نسخ أرقام القائمة</button>
+          <button type="button" id="btn-crm-export-csv" class="crm-bulk-btn">تصدير Excel (CSV)</button>
+        </div>
+
+        <div id="crm-customers-list"></div>
+      `;
+
+      const paintCustomerCards = () => {
+        const listEl = $('#crm-customers-list');
+        if (!listEl) return;
+        const rows = getFiltered();
+        const curTpl = $('#crm-offer-template')?.value || getCrmOfferTemplate();
+        if (rows.length === 0) {
+          listEl.innerHTML = `<div class="panel-card empty-cart-box"><p>لا يوجد عملاء مطابقون لهذا البحث حالياً — سيظهر كل عميل تلقائياً بمجرد تسجيله أو إرساله طلب.</p></div>`;
+          return;
+        }
+        listEl.innerHTML = rows.map((c) => {
+          const initial = (c.name || 'ع').trim().charAt(0).toUpperCase();
+          const msg = encodeURIComponent(renderOfferMessage(curTpl, c));
+          const waHref = c.waPhone ? `https://wa.me/${c.waPhone}?text=${msg}` : '';
+          return `
+            <div class="crm-customer-card ${c.isVip ? 'is-vip' : ''}">
+              <div class="crm-cust-top">
+                <div class="crm-avatar">${escapeHtml(initial)}</div>
+                <div style="min-width:0;flex:1;">
+                  <div class="crm-cust-name">
+                    <span>${escapeHtml(c.name)}</span>
+                    ${c.isVip ? '<span class="vip-crown-badge">👑 VIP</span>' : ''}
+                    ${c.lastGovernorate ? `<span class="gov-badge">🚚 ${escapeHtml(c.lastGovernorate)}</span>` : ''}
+                  </div>
+                  <div class="crm-cust-meta">
+                    ${c.phone ? `<span dir="ltr">📱 ${escapeHtml(c.phone)}</span>` : '<span>بدون رقم مسجل بعد</span>'}
+                    ${c.email ? `<span dir="ltr">${escapeHtml(c.email)}</span>` : ''}
+                  </div>
+                </div>
+              </div>
+              <div class="crm-stats-row">
+                <div><strong>${c.ordersCount}</strong><span>الطلبات</span></div>
+                <div><strong>${c.totalSpend.toFixed(0)} ج.م.</strong><span>إجمالي الإنفاق</span></div>
+                <div><strong>${c.bonusPoints}</strong><span>نقاط البونص</span></div>
+              </div>
+              ${
+                c.waPhone
+                  ? `<div class="crm-actions-row">
+                      <a href="${waHref}" target="_blank" rel="noopener noreferrer" class="crm-wa-btn">إرسال عرض واتساب</a>
+                      <a href="tel:${escapeHtml(c.phone)}" class="crm-call-btn">اتصال</a>
+                    </div>`
+                  : `<div class="crm-no-phone">سيظهر زر واتساب فور إدخال العميل لرقم هاتفه في العنوان</div>`
+              }
+            </div>`;
+        }).join('');
+      };
+
+      paintCustomerCards();
+
+      $('#crm-offer-template')?.addEventListener('input', (e) => {
+        try { localStorage.setItem(CRM_TEMPLATE_KEY, e.target.value); } catch {}
+        paintCustomerCards();
+      });
+
+      customersTab.querySelectorAll('[data-crm-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextTpl = CRM_PRESETS[btn.dataset.crmPreset] || CRM_PRESETS.vip;
+          const area = $('#crm-offer-template');
+          if (area) area.value = nextTpl;
+          try { localStorage.setItem(CRM_TEMPLATE_KEY, nextTpl); } catch {}
+          paintCustomerCards();
+          showToast('تم تحميل قالب الرسالة');
+        });
+      });
+
+      $('#crm-search-input')?.addEventListener('input', (e) => {
+        state.crmSearch = e.target.value;
+        paintCustomerCards();
+      });
+
+      customersTab.querySelectorAll('[data-crm-filter]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          state.crmFilter = chip.dataset.crmFilter;
+          customersTab.querySelectorAll('[data-crm-filter]').forEach((c) => c.classList.toggle('is-selected', c === chip));
+          paintCustomerCards();
+        });
+      });
+
+      $('#btn-crm-copy-phones')?.addEventListener('click', async () => {
+        const phones = Array.from(new Set(getFiltered().map((c) => c.phone).filter(Boolean)));
+        if (phones.length === 0) {
+          showToast('لا توجد أرقام هواتف في القائمة الحالية', 'error');
+          return;
+        }
+        const txt = phones.join('\n');
+        try {
+          await navigator.clipboard.writeText(txt);
+          showToast(`تم نسخ ${phones.length} رقم عميل بنجاح`, 'success');
+        } catch {
+          showToast(`الأرقام: ${phones.slice(0, 3).join(', ')}...`);
+        }
+      });
+
+      $('#btn-crm-export-csv')?.addEventListener('click', () => {
+        const rows = getFiltered();
+        if (rows.length === 0) {
+          showToast('لا يوجد عملاء للتصدير', 'error');
+          return;
+        }
+        const header = ['الاسم', 'الفئة', 'الموبايل', 'البريد الإلكتروني', 'عدد الطلبات', 'إجمالي الإنفاق (ج.م.)', 'نقاط البونص', 'آخر محافظة'];
+        const lines = [
+          header.map(escapeCsvCell).join(','),
+          ...rows.map((c) => [
+            c.name,
+            c.isVip ? 'VIP' : 'عادي',
+            c.phone || '',
+            c.email || '',
+            c.ordersCount,
+            c.totalSpend.toFixed(2),
+            c.bonusPoints,
+            c.lastGovernorate || 'داخل المركز'
+          ].map(escapeCsvCell).join(','))
+        ];
+        const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `osama-customers-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`تم تصدير ${rows.length} عميل إلى ملف Excel (CSV)`, 'success');
+      });
     } else {
       const c = state.config;
+      const savedBannerHtml = state.lastSettingsSavedAt
+        ? `<div id="admin-settings-saved-banner" class="settings-saved-banner ${state.lastSettingsSavedMode === 'local' ? 'is-warn' : ''}" role="status" aria-live="polite">
+            <span class="settings-saved-icon">${state.lastSettingsSavedMode === 'local' ? '!' : '✓'}</span>
+            <div style="min-width:0;flex:1;">
+              <p class="settings-saved-title">تم حفظ الإعدادات بنجاح</p>
+              <p class="settings-saved-sub">${escapeHtml(state.lastSettingsSavedMsg)} • ${escapeHtml(state.lastSettingsSavedAt)}</p>
+            </div>
+          </div>`
+        : `<div id="admin-settings-saved-banner" class="settings-saved-banner" role="status" aria-live="polite" hidden></div>`;
       settingsTab.innerHTML = `
+        ${savedBannerHtml}
         <form id="form-admin-settings" class="panel-card" style="display:flex; flex-direction:column; gap:12px;">
           <div class="field-group">
             <label class="field-label">اسم المركز المختصر</label>
@@ -2474,31 +3014,41 @@
           <div class="form-grid-2">
             <div class="field-group">
               <label class="field-label">سعر الوجه أبيض وأسود</label>
-              <input name="priceBw" type="number" step="0.05" min="0" class="text-input" value="${c.priceBw}" />
+              <input name="priceBw" type="number" step="any" min="0" class="text-input" value="${c.priceBw}" />
             </div>
             <div class="field-group">
               <label class="field-label">سعر الوجه ملوّن</label>
-              <input name="priceColor" type="number" step="0.05" min="0" class="text-input" value="${c.priceColor}" />
+              <input name="priceColor" type="number" step="any" min="0" class="text-input" value="${c.priceColor}" />
             </div>
           </div>
           <div class="form-grid-2">
             <div class="field-group">
               <label class="field-label">سعر الورقة وجهين (ج.م.)</label>
-              <input name="priceDoubleSided" type="number" step="0.05" min="0" class="text-input" value="${c.priceDoubleSided ?? 1}" />
+              <input name="priceDoubleSided" type="number" step="any" min="0" class="text-input" value="${c.priceDoubleSided ?? 1}" />
             </div>
             <div class="field-group">
               <label class="field-label">إضافة ورق الصور</label>
-              <input name="pricePhotoExtra" type="number" step="0.5" min="0" class="text-input" value="${c.pricePhotoExtra}" />
+              <input name="pricePhotoExtra" type="number" step="any" min="0" class="text-input" value="${c.pricePhotoExtra}" />
             </div>
           </div>
           <div class="form-grid-2">
             <div class="field-group">
-              <label class="field-label">رسوم التوصيل (ج.م.)</label>
-              <input name="deliveryFee" type="number" step="1" min="0" class="text-input" value="${c.deliveryFee}" />
+              <label class="field-label">رسوم التوصيل داخل المركز (ج.م.)</label>
+              <input name="deliveryFee" type="number" step="any" min="0" class="text-input" value="${c.deliveryFee}" />
             </div>
             <div class="field-group">
-              <label class="field-label">توصيل مجاني فوق (ج.م.)</label>
-              <input name="freeDeliveryThreshold" type="number" step="10" min="0" class="text-input" value="${c.freeDeliveryThreshold}" />
+              <label class="field-label">توصيل مجاني داخل المركز فوق (ج.م.)</label>
+              <input name="freeDeliveryThreshold" type="number" step="any" min="0" class="text-input" value="${c.freeDeliveryThreshold}" />
+            </div>
+          </div>
+          <div class="form-grid-2" style="grid-template-columns:0.8fr 1.4fr;">
+            <div class="field-group">
+              <label class="field-label">رسوم شحن المحافظات (ج.م.)</label>
+              <input name="governorateDeliveryFee" type="number" step="any" min="0" class="text-input" value="${c.governorateDeliveryFee ?? 50}" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">مدة شحن المحافظات</label>
+              <input name="governorateEtaText" type="text" class="text-input" value="${escapeHtml(c.governorateEtaText || 'شحن خلال 2 - 4 أيام عمل')}" />
             </div>
           </div>
           <div class="field-group">
@@ -2524,25 +3074,26 @@
             <div class="form-grid-2">
               <div class="field-group">
                 <label class="field-label">نقاط لكل 1 ج.م.</label>
-                <input name="pointsPerEgp" type="number" step="0.5" min="0" class="text-input" value="${c.pointsPerEgp ?? 1}" />
+                <input name="pointsPerEgp" type="number" step="any" min="0" class="text-input" value="${c.pointsPerEgp ?? 1}" />
               </div>
               <div class="field-group">
                 <label class="field-label">باقة النقاط (مثلاً 1000)</label>
-                <input name="pointsBlockSize" type="number" step="100" min="1" class="text-input" value="${c.pointsBlockSize ?? 1000}" />
+                <input name="pointsBlockSize" type="number" step="1" min="1" class="text-input" value="${c.pointsBlockSize ?? 1000}" />
               </div>
             </div>
             <div class="form-grid-2" style="margin-top:8px;">
               <div class="field-group">
                 <label class="field-label">قيمة الباقة (ج.م.)</label>
-                <input name="pointsBlockValueEgp" type="number" step="5" min="0" class="text-input" value="${c.pointsBlockValueEgp ?? 50}" />
+                <input name="pointsBlockValueEgp" type="number" step="any" min="0" class="text-input" value="${c.pointsBlockValueEgp ?? 50}" />
               </div>
               <div class="field-group" style="justify-content:flex-end;">
                 <button type="button" id="btn-admin-gift-bonus" class="btn-secondary" style="border-color:#fcd34d; background:#fffbeb; color:#b45309; font-size:12px;">+1000 نقطة (50 ج.م.)</button>
               </div>
             </div>
           </div>
+          ${savedBannerHtml.replace('id="admin-settings-saved-banner"', 'id="admin-settings-saved-banner-inline"')}
           <div class="form-grid-2">
-            <button type="submit" class="btn-primary">حفظ الإعدادات</button>
+            <button id="btn-save-settings" type="submit" class="btn-primary">حفظ الإعدادات</button>
             <button type="button" id="btn-reset-settings" class="btn-secondary">إعادة الافتراضي</button>
           </div>
         </form>`;
@@ -2561,6 +3112,11 @@
         showToast(`تمت إضافة +${giftPts} نقطة • الرصيد الآن ${state.bonusPoints} نقطة (${fmt(pointsToEgp(state.bonusPoints))})`);
       });
 
+      $('#form-admin-settings').addEventListener('invalid', (ev) => {
+        const lbl = ev.target?.closest('.field-group')?.querySelector('.field-label')?.textContent || 'أحد الحقول';
+        showToast(`يرجى مراجعة قيمة: ${lbl}`, 'error', 3600);
+      }, true);
+
       $('#form-admin-settings').addEventListener('submit', (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -2574,8 +3130,10 @@
           priceColor: Number(fd.get('priceColor')) || 0,
           priceDoubleSided: Number(fd.get('priceDoubleSided')) || 0,
           pricePhotoExtra: Number(fd.get('pricePhotoExtra')) || 0,
-          deliveryFee: Number(fd.get('deliveryFee')) || 0,
-          freeDeliveryThreshold: Number(fd.get('freeDeliveryThreshold')) || 0,
+          deliveryFee: Math.max(0, Number(fd.get('deliveryFee')) || 0),
+          freeDeliveryThreshold: Math.max(0, Number(fd.get('freeDeliveryThreshold')) || 0),
+          governorateDeliveryFee: Math.max(0, Number(fd.get('governorateDeliveryFee')) || 0),
+          governorateEtaText: String(fd.get('governorateEtaText') || '').trim() || DEFAULT_CONFIG.governorateEtaText,
           couponCode: String(fd.get('couponCode')).trim().toUpperCase(),
           instapayPhone: String(fd.get('instapayPhone')).trim(),
           instapayHandle: String(fd.get('instapayHandle')).trim(),
@@ -2585,21 +3143,62 @@
           pointsBlockValueEgp: Math.max(0, Number(fd.get('pointsBlockValueEgp')) || 0)
         };
         persist();
+        const saveBtn = $('#btn-save-settings');
+        const markSaved = (mode, msg, toastMsg) => {
+          state.lastSettingsSavedAt = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+          state.lastSettingsSavedMode = mode;
+          state.lastSettingsSavedMsg = msg;
+          ['#admin-settings-saved-banner', '#admin-settings-saved-banner-inline'].forEach((sel) => {
+            const banner = $(sel);
+            if (!banner) return;
+            banner.hidden = false;
+            banner.className = `settings-saved-banner ${mode === 'local' ? 'is-warn' : ''}`;
+            banner.innerHTML = `
+              <span class="settings-saved-icon">${mode === 'local' ? '!' : '✓'}</span>
+              <div style="min-width:0;flex:1;">
+                <p class="settings-saved-title">تم حفظ الإعدادات بنجاح</p>
+                <p class="settings-saved-sub">${escapeHtml(msg)} • ${escapeHtml(state.lastSettingsSavedAt)}</p>
+              </div>`;
+          });
+          $('#admin-settings-saved-banner-inline')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          const btnNow = $('#btn-save-settings');
+          if (btnNow) {
+            btnNow.disabled = false;
+            btnNow.textContent = '✓ تم حفظ الإعدادات';
+            btnNow.classList.add('is-saved');
+            setTimeout(() => {
+              const b = $('#btn-save-settings');
+              if (b) { b.textContent = 'حفظ الإعدادات'; b.classList.remove('is-saved'); }
+            }, 2400);
+          }
+          showToast(toastMsg, mode === 'local' ? 'default' : 'success', 4000);
+          renderHome();
+        };
+        if (saveBtn) {
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'جاري الحفظ...';
+        }
         if (fbDb) {
           fbDb.collection('settings').doc('center').set(state.config, { merge: true })
-            .then(() => showToast('تم حفظ الإعدادات ومزامنتها فوراً لكل العملاء!'))
-            .catch(() => showToast('تم الحفظ محلياً — تعذرت المزامنة مع Firebase'));
+            .then(() => markSaved('live', 'تمت المزامنة فوراً لكل العملاء', '✓ تم حفظ الإعدادات ومزامنتها فوراً لكل العملاء!'))
+            .catch(() => markSaved('local', 'تم الحفظ محلياً — تحقق من اتصال الإنترنت للمزامنة السحابية', 'تم حفظ الإعدادات محلياً — تعذرت المزامنة مع Firebase'));
         } else {
-          showToast('تم حفظ الإعدادات محلياً (اربط Firebase للمزامنة لكل العملاء)');
+          markSaved('local', 'تم الحفظ محلياً على هذا الجهاز', '✓ تم حفظ الإعدادات بنجاح (وضع محلي)');
         }
-        renderHome();
       });
 
       $('#btn-reset-settings').addEventListener('click', () => {
         state.config = { ...DEFAULT_CONFIG };
+        state.lastSettingsSavedAt = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        state.lastSettingsSavedMode = fbDb ? 'live' : 'local';
+        state.lastSettingsSavedMsg = fbDb ? 'تمت استعادة الإعدادات الافتراضية ومزامنتها' : 'تمت استعادة الإعدادات الافتراضية محلياً';
         persist();
+        if (fbDb) {
+          fbDb.collection('settings').doc('center').set(state.config, { merge: true }).catch(() => {});
+        }
         renderAdmin();
-        showToast('تمت استعادة الإعدادات الافتراضية');
+        renderHome();
+        showToast('✓ تم حفظ الإعدادات الافتراضية بنجاح', 'success', 3600);
       });
     }
   }
@@ -2851,24 +3450,54 @@
     });
 
     // Add Address Form
+    const govSelect = $('#addr-governorate');
+    if (govSelect && govSelect.options.length === 0) {
+      govSelect.innerHTML = EGYPT_GOVERNORATES.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+    }
+    const setAddrZoneUI = (zone) => {
+      const z = zone === 'governorate' ? 'governorate' : 'local';
+      const zInput = $('#addr-zone');
+      const gWrap = $('#addr-governorate-wrap');
+      const zHint = $('#addr-zone-hint');
+      if (zInput) zInput.value = z;
+      if (gWrap) gWrap.hidden = z !== 'governorate';
+      $$('.zone-toggle-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.zone === z));
+      if (zHint) {
+        zHint.classList.toggle('is-gov', z === 'governorate');
+        zHint.textContent = z === 'governorate'
+          ? `🚚 شحن محافظات: ${fmt(state.config.governorateDeliveryFee ?? 50)} • ${state.config.governorateEtaText || 'شحن خلال 2 - 4 أيام عمل'}`
+          : `${state.config.etaText} • مجاني للطلبات فوق ${state.config.freeDeliveryThreshold} ج.م.`;
+      }
+    };
+    $$('.zone-toggle-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setAddrZoneUI(btn.dataset.zone));
+    });
+    setAddrZoneUI('local');
+
     $('#form-add-address').addEventListener('submit', (e) => {
       e.preventDefault();
+      const zone = $('#addr-zone')?.value === 'governorate' ? 'governorate' : 'local';
+      const governorate = zone === 'governorate' ? ($('#addr-governorate')?.value || 'القاهرة') : '';
       const addr = {
         id: uid('addr'),
         label: $('#addr-label').value.trim() || 'عنوان جديد',
         phone: $('#addr-phone').value.trim(),
         street: $('#addr-street').value.trim(),
         details: $('#addr-details').value.trim(),
-        note: $('#addr-note').value.trim()
+        note: $('#addr-note').value.trim(),
+        zone,
+        governorate
       };
       state.addresses.unshift(addr);
       state.selectedAddressId = addr.id;
       persist();
       e.target.reset();
+      setAddrZoneUI('local');
       closeSheet('sheet-address');
       renderHome();
       if (state.currentView === 'cart') renderCart();
-      showToast('تم حفظ العنوان الجديد');
+      if (state.currentView === 'payment') renderPayment();
+      showToast(zone === 'governorate' ? `تم حفظ عنوان الشحن (${governorate}) ✓` : 'تم حفظ العنوان الجديد', 'success');
     });
 
     // Payment Options
@@ -2905,6 +3534,48 @@
       state.useBonus = Boolean(e.target.checked);
       renderPayment();
     });
+    const proofInput = $('#input-instapay-proof');
+    $('#btn-upload-instapay-proof')?.addEventListener('click', () => proofInput?.click());
+    $('#btn-change-instapay-proof')?.addEventListener('click', () => proofInput?.click());
+    $('#btn-view-instapay-proof')?.addEventListener('click', () => {
+      if (state.instapayProofUrl) openProofLightbox(state.instapayProofUrl, 'سكرين شوت تحويل InstaPay');
+    });
+    $('#btn-zoom-instapay-proof')?.addEventListener('click', () => {
+      if (state.instapayProofUrl) openProofLightbox(state.instapayProofUrl, 'سكرين شوت تحويل InstaPay');
+    });
+    $('#btn-remove-instapay-proof')?.addEventListener('click', () => {
+      state.instapayProofUrl = '';
+      state.instapayProofName = '';
+      if (proofInput) proofInput.value = '';
+      renderPayment();
+      showToast('تم حذف صورة التحويل');
+    });
+    proofInput?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        showToast('من فضلك اختر صورة (سكرين شوت) فقط', 'error');
+        e.target.value = '';
+        return;
+      }
+      try {
+        showToast('جاري تجهيز صورة التحويل...');
+        const compressed = await compressProofImage(file);
+        state.instapayProofUrl = compressed;
+        state.instapayProofName = file.name || 'instapay-proof.jpg';
+        renderPayment();
+        showToast('✓ تم إرفاق سكرين شوت التحويل بنجاح', 'success');
+      } catch {
+        showToast('تعذر قراءة الصورة — جرب صورة أخرى', 'error');
+      }
+      e.target.value = '';
+    });
+
+    $('#btn-close-proof-lightbox')?.addEventListener('click', closeProofLightbox);
+    $('#proof-lightbox')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeProofLightbox();
+    });
+
     $('#btn-place-order').addEventListener('click', placeOrder);
 
     // Tracking / Orders / Admin Back Buttons
@@ -2988,9 +3659,11 @@
     fbAuth.onAuthStateChanged((fbUser) => {
       if (fbOrdersUnsub) { try { fbOrdersUnsub(); } catch {} fbOrdersUnsub = null; }
       if (fbUserUnsub) { try { fbUserUnsub(); } catch {} fbUserUnsub = null; }
+      if (fbUsersUnsub) { try { fbUsersUnsub(); } catch {} fbUsersUnsub = null; }
 
       if (!fbUser) {
         state.user = null;
+        state.allUsers = [];
         adminOrdersLoaded = false;
         adminSeenOrderIds = new Set();
         stopIncomingOrderAlert();
@@ -3028,8 +3701,12 @@
         }
       }, () => {});
 
-      // Subscribe to orders (owner sees ALL orders across all devices + Talabat-style alert on NEW orders)
+      // Subscribe to orders & customer directory (owner sees ALL orders & customers across all devices)
       if (isAdminUser()) {
+        fbUsersUnsub = fbDb.collection('users').onSnapshot((snap) => {
+          state.allUsers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          if (state.currentView === 'admin' && state.adminTab === 'customers') renderAdmin();
+        }, () => {});
         adminOrdersLoaded = false;
         adminSeenOrderIds = new Set();
         fbOrdersUnsub = fbDb.collection('orders').orderBy('createdAtMs', 'desc').limit(100).onSnapshot((snap) => {

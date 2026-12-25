@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=22" />
+  <link rel="stylesheet" href="styles.css?v=23" />
 </head>
 <body>
   <div class="app-stage">
@@ -94,7 +94,7 @@
                 <circle cx="12" cy="12" r="9"/>
                 <path d="M12 7v5l3 2"/>
               </svg>
-              <span id="hero-eta-text">توصيل خلال 30 دقيقة</span>
+              <span id="hero-eta-text">توصيل خلال 30 دقيقة • شحن محافظات</span>
             </div>
           </div>
         </header>
@@ -633,7 +633,7 @@
                 <span class="pay-icon-box pay-icon-instapay">InstaPay</span>
                 <div class="pay-option-info">
                   <p class="pay-option-title">تحويل إنستاباي (InstaPay)</p>
-                  <p class="pay-option-sub">حوّل المبلغ مباشرة وأرفق اسم المحوّل</p>
+                  <p class="pay-option-sub">حوّل المبلغ وأرفق سكرين شوت التحويل (إجباري)</p>
                 </div>
               </div>
               <span class="radio-dot"></span>
@@ -649,6 +649,41 @@
                 <button type="button" class="copy-btn" data-copy-target="pay-instapay-handle">نسخ العنوان</button>
               </div>
               <input id="input-instapay-ref" type="text" class="text-input" placeholder="رقم مرجعي أو اسم الحساب المحوّل منه (اختياري)" />
+              <div id="instapay-proof-box" class="proof-upload-box">
+                <div class="proof-upload-head">
+                  <span class="proof-upload-label">إثبات التحويل (سكرين شوت)</span>
+                  <span class="proof-req-badge">إجباري</span>
+                </div>
+                <input id="input-instapay-proof" type="file" accept="image/*" hidden />
+                <button id="btn-upload-instapay-proof" type="button" class="proof-dropzone-btn">
+                  <span class="proof-dropzone-icon" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                      <polyline points="17 8 12 3 7 8"/>
+                      <line x1="12" y1="3" x2="12" y2="15"/>
+                    </svg>
+                  </span>
+                  <span class="proof-dropzone-text">
+                    <strong>ارفع سكرين شوت التحويل من هنا</strong>
+                    <small>PNG / JPG / WEBP — يُضغط تلقائياً لتسريع الإرسال</small>
+                  </span>
+                </button>
+                <div id="instapay-proof-preview-wrap" class="proof-preview-wrap" hidden>
+                  <button type="button" id="btn-view-instapay-proof" class="proof-thumb-btn" aria-label="تكبير صورة التحويل">
+                    <img id="instapay-proof-thumb" src="" alt="سكرين شوت تحويل InstaPay" />
+                  </button>
+                  <div class="proof-preview-meta">
+                    <span class="proof-ok-pill">✓ تم إرفاق إثبات التحويل</span>
+                    <span id="instapay-proof-name" class="proof-file-name"></span>
+                    <div class="proof-preview-actions">
+                      <button type="button" id="btn-zoom-instapay-proof" class="proof-action-link">عرض</button>
+                      <button type="button" id="btn-change-instapay-proof" class="proof-action-link">تغيير</button>
+                      <button type="button" id="btn-remove-instapay-proof" class="proof-action-link is-danger">حذف</button>
+                    </div>
+                  </div>
+                </div>
+                <p id="instapay-proof-error" class="proof-error-text" hidden>يجب إرفاق سكرين شوت التحويل قبل تأكيد وإرسال الطلب.</p>
+              </div>
             </div>
 
           </div>
@@ -735,7 +770,7 @@
             <h3 class="panel-title" style="margin-bottom:8px; font-size:14.5px;">ملخص الفاتورة</h3>
             <div class="summary-row"><span>إجمالي الطباعة</span><span id="bill-print">0.00 ج.م.</span></div>
             <div class="summary-row" id="bill-stationery-row" hidden><span>الأدوات المكتبية</span><span id="bill-stationery">0.00 ج.م.</span></div>
-            <div class="summary-row"><span>رسوم التوصيل</span><span id="bill-delivery">15.00 ج.م.</span></div>
+            <div class="summary-row"><span id="bill-delivery-label">رسوم التوصيل</span><span id="bill-delivery">15.00 ج.م.</span></div>
             <div class="summary-row is-discount" id="bill-discount-row" hidden><span>خصم الكوبون</span><span id="bill-discount">-0.00 ج.م.</span></div>
             <div class="summary-row is-discount" id="bill-bonus-used-row" hidden><span id="bill-bonus-used-label">خصم نقاط البونص</span><span id="bill-bonus-used">-0.00 ج.م.</span></div>
             <div class="summary-row is-total"><span>الإجمالي النهائي</span><span id="bill-total">0.00 ج.م.</span></div>
@@ -817,12 +852,14 @@
               <button type="button" id="btn-test-order-sound" class="admin-sound-test-btn">تجربة الرنة</button>
             </div>
           </div>
-          <div class="admin-tabs">
-            <button type="button" class="admin-tab is-active" data-admin-tab="orders">الطلبات الواردة</button>
-            <button type="button" class="admin-tab" data-admin-tab="settings">الأسعار والإعدادات</button>
+          <div class="admin-tabs admin-tabs-3">
+            <button type="button" class="admin-tab is-active" data-admin-tab="orders">الطلبات</button>
+            <button type="button" class="admin-tab" data-admin-tab="customers">العملاء و VIP</button>
+            <button type="button" class="admin-tab" data-admin-tab="settings">الإعدادات</button>
           </div>
 
           <div id="admin-tab-orders"></div>
+          <div id="admin-tab-customers" hidden></div>
           <div id="admin-tab-settings" hidden></div>
         </div>
       </section>
@@ -910,6 +947,16 @@
 
         <form id="form-add-address" class="panel-card" style="margin-top:10px; display:flex; flex-direction:column; gap:10px;">
           <h3 class="panel-title" style="font-size:14px;">إضافة عنوان جديد</h3>
+          <div class="zone-toggle" role="radiogroup" aria-label="نطاق التوصيل">
+            <input id="addr-zone" type="hidden" value="local" />
+            <button type="button" class="zone-toggle-btn is-active" data-zone="local">داخل نطاق المركز</button>
+            <button type="button" class="zone-toggle-btn" data-zone="governorate">محافظة أخرى (شحن)</button>
+          </div>
+          <div id="addr-governorate-wrap" class="field-group" hidden>
+            <label class="field-label" for="addr-governorate">اختر المحافظة</label>
+            <select id="addr-governorate" class="text-input"></select>
+          </div>
+          <p id="addr-zone-hint" class="zone-hint-text">توصيل سريع داخل نطاق المركز (25 - 40 دقيقة)</p>
           <div class="form-grid-2">
             <div class="field-group">
               <label class="field-label" for="addr-label">المسمى</label>
@@ -1018,6 +1065,19 @@
     </div>
   </div>
 
+  <!-- InstaPay Proof Lightbox Modal -->
+  <div id="proof-lightbox" class="proof-lightbox" role="dialog" aria-modal="true" aria-labelledby="proof-lightbox-title" hidden>
+    <div class="proof-lightbox-card">
+      <div class="proof-lightbox-head">
+        <span id="proof-lightbox-title" class="proof-lightbox-title">سكرين شوت التحويل</span>
+        <button id="btn-close-proof-lightbox" type="button" class="proof-lightbox-close" aria-label="إغلاق">×</button>
+      </div>
+      <div class="proof-lightbox-img-wrap">
+        <img id="proof-lightbox-img" src="" alt="صورة إثبات التحويل" />
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -1027,7 +1087,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js?v=22"></script>
-  <script src="app.js?v=22"></script>
+  <script src="firebase-config.js?v=23"></script>
+  <script src="app.js?v=23"></script>
 </body>
 </html>
