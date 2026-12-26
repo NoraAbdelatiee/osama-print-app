@@ -4812,6 +4812,60 @@ html, body {
   border-radius: 9px;
 }
 
+
+/* ============================================================
+   v24: Order Persistence, Pending Sync Badge & Error Banner
+   ============================================================ */
+.fb-status-pill.is-error {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+.order-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #92400e;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.sync-banner-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 13px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 11.8px;
+  font-weight: 800;
+}
+.sync-banner-card.is-error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+.sync-retry-btn {
+  border: none;
+  background: #0f172a;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.2px;
+  font-weight: 800;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 </style>
 </head>
 <body>
@@ -6104,7 +6158,7 @@ window.OSAMA_FIREBASE_CONFIG = {
     paymentMethod: 'cod',
     codChange: 'المبلغ بالضبط',
     orders: savedUserBucket?.orders || [],
-    allOrders: loadJsonKey(ALL_ORDERS_KEY) || saved?.orders || [],
+    allOrders: mergeOrderLists(loadJsonKey(ALL_ORDERS_KEY) || [], saved?.orders || []),
     bonusPoints: Number.isFinite(Number(savedUserBucket?.bonusPoints))
       ? Math.max(0, Math.round(Number(savedUserBucket.bonusPoints)))
       : 0,
@@ -6120,8 +6174,112 @@ window.OSAMA_FIREBASE_CONFIG = {
     crmSearch: '',
     lastSettingsSavedAt: '',
     lastSettingsSavedMode: '',
-    lastSettingsSavedMsg: ''
+    lastSettingsSavedMsg: '',
+    ordersSyncError: '',
+    ordersSyncState: 'idle'
   };
+
+  function orderSortTs(o) {
+    const ms = Number(o?.createdAtMs || 0);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  function mergeOrderLists(primaryList, secondaryList) {
+    const map = new Map();
+    const add = (ord, prefer) => {
+      if (!ord || !ord.id) return;
+      const existing = map.get(ord.id);
+      if (!existing) {
+        map.set(ord.id, ord);
+        return;
+      }
+      if (prefer) {
+        // Keep local proof preview if cloud copy somehow lacks it
+        const merged = { ...existing, ...ord };
+        if (!merged.instapayProofUrl && existing.instapayProofUrl) {
+          merged.instapayProofUrl = existing.instapayProofUrl;
+          merged.instapayProofName = merged.instapayProofName || existing.instapayProofName;
+        }
+        map.set(ord.id, merged);
+      }
+    };
+    (secondaryList || []).forEach((o) => add(o, false));
+    (primaryList || []).forEach((o) => add(o, true));
+    return Array.from(map.values()).sort((a, b) => orderSortTs(b) - orderSortTs(a));
+  }
+
+  function stripOrdersForLocalCache(list, keepProofCount = 4) {
+    return (list || []).map((ord, idx) => {
+      if (!ord || !ord.instapayProofUrl) return ord;
+      if (idx < keepProofCount && String(ord.instapayProofUrl).length <= 260000) return ord;
+      return { ...ord, instapayProofUrl: '', proofCachedTrimmed: true };
+    });
+  }
+
+  function safeSetStorage(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function saveOrdersCacheOnly() {
+    const userEmail = state.user?.email ? String(state.user.email).trim().toLowerCase() : '';
+    const allTrimmed = (state.allOrders || []).slice(0, 500);
+    if (!safeSetStorage(ALL_ORDERS_KEY, stripOrdersForLocalCache(allTrimmed, 4))) {
+      if (!safeSetStorage(ALL_ORDERS_KEY, stripOrdersForLocalCache(allTrimmed, 1))) {
+        safeSetStorage(ALL_ORDERS_KEY, stripOrdersForLocalCache(allTrimmed, 0));
+      }
+    }
+    if (userEmail) {
+      const k = userDataKey(userEmail);
+      const bk = loadJsonKey(k) || {};
+      const myTrimmed = (state.orders || []).slice(0, 200);
+      if (!safeSetStorage(k, { ...bk, orders: stripOrdersForLocalCache(myTrimmed, 3) })) {
+        safeSetStorage(k, { ...bk, orders: stripOrdersForLocalCache(myTrimmed, 0) });
+      }
+    }
+  }
+
+  function formatFirestoreError(err) {
+    const code = String(err?.code || '');
+    if (code === 'permission-denied') {
+      return 'صلاحيات Firestore تمنع قراءة/حفظ الطلبات — تأكدي من نشر قواعد firestore.rules في Firebase Console';
+    }
+    if (code === 'unavailable') {
+      return 'تعذر الاتصال بالسحابة حالياً — الطلبات محفوظة محلياً مؤقتاً لحين عودة الإنترنت';
+    }
+    return `تعذرت المزامنة مع Firebase (${code || 'خطأ شبكة'}) — الطلبات المحلية محفوظة`;
+  }
+
+  async function syncPendingOrdersToCloud() {
+    if (!fbDb) return 0;
+    const pendingMap = new Map();
+    [...(state.allOrders || []), ...(state.orders || [])].forEach((o) => {
+      if (o && o.id && o.syncPending) pendingMap.set(o.id, o);
+    });
+    let synced = 0;
+    for (const ord of pendingMap.values()) {
+      try {
+        const clean = { ...ord };
+        delete clean.syncPending;
+        delete clean.proofCachedTrimmed;
+        await fbDb.collection('orders').doc(ord.id).set(clean, { merge: true });
+        ord.syncPending = false;
+        const a = (state.allOrders || []).find((x) => x.id === ord.id);
+        if (a) a.syncPending = false;
+        const m = (state.orders || []).find((x) => x.id === ord.id);
+        if (m) m.syncPending = false;
+        synced += 1;
+      } catch (err) {
+        state.ordersSyncError = formatFirestoreError(err);
+      }
+    }
+    if (synced > 0) saveOrdersCacheOnly();
+    return synced;
+  }
 
   function buildLeanCart() {
     return state.cart.map((item) => {
@@ -6139,27 +6297,36 @@ window.OSAMA_FIREBASE_CONFIG = {
   function persist() {
     try {
       const leanCart = buildLeanCart();
+      const safeOrders = stripOrdersForLocalCache(state.orders.slice(0, 200), 3);
       const userPayload = {
         cart: leanCart,
         appliedCoupon: state.appliedCoupon,
         addresses: state.addresses,
         selectedAddressId: state.selectedAddressId,
-        orders: state.orders.slice(0, 40),
+        orders: safeOrders,
         bonusPoints: Math.max(0, Math.round(Number(state.bonusPoints || 0))),
-        bonusHistory: (state.bonusHistory || []).slice(0, 40)
+        bonusHistory: (state.bonusHistory || []).slice(0, 60)
       };
 
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          config: state.config,
-          user: state.user,
-          ...(state.user ? {} : userPayload)
-        })
-      );
+      const mainPayload = {
+        config: state.config,
+        user: state.user,
+        ...(state.user ? {} : userPayload)
+      };
+      if (!safeSetStorage(STORAGE_KEY, mainPayload)) {
+        safeSetStorage(STORAGE_KEY, {
+          ...mainPayload,
+          ...(state.user ? {} : { orders: stripOrdersForLocalCache(state.orders.slice(0, 200), 0) })
+        });
+      }
 
       if (state.user?.email) {
-        localStorage.setItem(userDataKey(state.user.email), JSON.stringify(userPayload));
+        if (!safeSetStorage(userDataKey(state.user.email), userPayload)) {
+          safeSetStorage(userDataKey(state.user.email), {
+            ...userPayload,
+            orders: stripOrdersForLocalCache(state.orders.slice(0, 200), 0)
+          });
+        }
         if (fbDb && fbAuth?.currentUser) {
           const selAddr = state.addresses.find((a) => a.id === state.selectedAddressId) || state.addresses[0];
           const realPhone = (selAddr && selAddr.id !== 'addr-default' && selAddr.phone && selAddr.phone !== '01012345678')
@@ -6180,7 +6347,10 @@ window.OSAMA_FIREBASE_CONFIG = {
         }
       }
 
-      localStorage.setItem(ALL_ORDERS_KEY, JSON.stringify((state.allOrders || []).slice(0, 100)));
+      const allTrimmed = (state.allOrders || []).slice(0, 500);
+      if (!safeSetStorage(ALL_ORDERS_KEY, stripOrdersForLocalCache(allTrimmed, 4))) {
+        safeSetStorage(ALL_ORDERS_KEY, stripOrdersForLocalCache(allTrimmed, 0));
+      }
     } catch {
       // Silently ignore quota errors
     }
@@ -8123,11 +8293,12 @@ window.OSAMA_FIREBASE_CONFIG = {
       });
     }
 
+    const orderEmail = String(fbAuth?.currentUser?.email || state.user?.email || 'زائر').trim().toLowerCase();
     const order = {
       id: uid('ord'),
       code: orderNum,
-      customerEmail: state.user?.email || 'زائر',
-      customerName: state.user?.name || 'عميل زائر',
+      customerEmail: orderEmail,
+      customerName: state.user?.name || fbAuth?.currentUser?.displayName || addr.label || 'عميل زائر',
       createdAt: nowLabel,
       createdAtMs: Date.now(),
       statusIndex: 0,
@@ -8139,17 +8310,34 @@ window.OSAMA_FIREBASE_CONFIG = {
         ...item,
         previewUrl: '' // Keep order history light
       })),
-      totals
+      totals,
+      syncPending: Boolean(fbDb)
     };
 
-    state.orders.unshift(order);
-    state.allOrders = state.allOrders || [];
-    state.allOrders.unshift(order);
+    state.orders = mergeOrderLists([order], state.orders);
+    state.allOrders = mergeOrderLists([order], state.allOrders);
 
     if (fbDb) {
-      fbDb.collection('orders').doc(order.id).set(order).catch(() => {
-        showToast('تم حفظ الطلب محلياً — تحقق من اتصال الإنترنت للمزامنة');
-      });
+      const cloudOrder = { ...order };
+      delete cloudOrder.syncPending;
+      fbDb.collection('orders').doc(order.id).set(cloudOrder)
+        .then(() => {
+          const a = (state.allOrders || []).find((x) => x.id === order.id);
+          if (a) a.syncPending = false;
+          const m = (state.orders || []).find((x) => x.id === order.id);
+          if (m) m.syncPending = false;
+          state.ordersSyncError = '';
+          saveOrdersCacheOnly();
+          if (state.currentView === 'admin') renderAdmin();
+          if (state.currentView === 'orders') renderOrders();
+        })
+        .catch((err) => {
+          state.ordersSyncError = formatFirestoreError(err);
+          saveOrdersCacheOnly();
+          showToast(state.ordersSyncError, 'error', 4800);
+          if (state.currentView === 'admin') renderAdmin();
+          if (state.currentView === 'orders') renderOrders();
+        });
     }
     state.activeOrderId = order.id;
     state.cart = [];
@@ -8342,23 +8530,38 @@ window.OSAMA_FIREBASE_CONFIG = {
      ---------------------------------------------------------- */
   function renderOrders() {
     const container = $('#orders-list-container');
+    const errBanner = state.ordersSyncError
+      ? `<div class="sync-banner-card is-error"><span>⚠️ ${escapeHtml(state.ordersSyncError)}</span></div>`
+      : '';
+    const adminHint = isAdminUser() && (state.allOrders || []).length > 0
+      ? `<div class="sync-banner-card">
+          <span>لديك ${(state.allOrders || []).length} طلب في لوحة إدارة المركز</span>
+          <button type="button" id="btn-orders-open-admin" class="sync-retry-btn">عرض الكل</button>
+        </div>`
+      : '';
     if (state.orders.length === 0) {
       container.innerHTML = `
+        ${errBanner}
+        ${adminHint}
         <div class="panel-card empty-cart-box">
-          <p>لا توجد طلبات سابقة حتى الآن.</p>
+          <p>لا توجد طلبات سابقة مرتبطة بهذا الحساب حتى الآن.</p>
           <button id="btn-orders-go-home" type="button" class="btn-primary">ابدأ أول طلب</button>
         </div>`;
       $('#btn-orders-go-home')?.addEventListener('click', () => showView('home'));
+      $('#btn-orders-open-admin')?.addEventListener('click', () => { state.adminTab = 'orders'; showView('admin'); });
       return;
     }
 
-    container.innerHTML = state.orders
+    container.innerHTML = errBanner + adminHint + state.orders
       .map((order) => {
         const st = STATUS_META[order.statusIndex] || STATUS_META[0];
         return `
           <div class="order-card">
             <div class="order-card-head">
-              <strong style="font-size:14px; direction:ltr;">${escapeHtml(order.code)}</strong>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong style="font-size:14px; direction:ltr;">${escapeHtml(order.code)}</strong>
+                ${order.syncPending ? '<span class="order-sync-badge">⏳ محفوظ محلياً</span>' : ''}
+              </div>
               <span class="order-status-badge ${st.cls}">${st.label}</span>
             </div>
             <div style="font-size:12px; color:var(--text-secondary);">
@@ -8372,6 +8575,7 @@ window.OSAMA_FIREBASE_CONFIG = {
       })
       .join('');
 
+    $('#btn-orders-open-admin')?.addEventListener('click', () => { state.adminTab = 'orders'; showView('admin'); });
     container.querySelectorAll('[data-open-order]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.activeOrderId = btn.dataset.openOrder;
@@ -8600,10 +8804,15 @@ window.OSAMA_FIREBASE_CONFIG = {
 
     if (fbBadge) {
       fbBadge.hidden = false;
-      fbBadge.className = `fb-status-pill ${fbDb ? 'is-live' : 'is-local'}`;
-      fbBadge.textContent = fbDb
-        ? '🟢 متصل بـ Firebase لايف — التعديلات تظهر فوراً لكل العملاء'
-        : '🟡 وضع محلي — أضف إعدادات Firebase في firebase-config.js للتزامن الفوري';
+      if (state.ordersSyncError) {
+        fbBadge.className = 'fb-status-pill is-error';
+        fbBadge.textContent = `⚠️ ${state.ordersSyncError}`;
+      } else {
+        fbBadge.className = `fb-status-pill ${fbDb ? 'is-live' : 'is-local'}`;
+        fbBadge.textContent = fbDb
+          ? `🟢 متصل بـ Firebase لايف • محفوظ ${(state.allOrders || []).length} طلب`
+          : '🟡 وضع محلي — أضف إعدادات Firebase في firebase-config.js للتزامن الفوري';
+      }
     }
     renderAdminSoundCard();
     if (tabsBar) tabsBar.hidden = false;
@@ -8614,17 +8823,27 @@ window.OSAMA_FIREBASE_CONFIG = {
 
     if (state.adminTab === 'orders') {
       const allList = state.allOrders || state.orders || [];
+      const pendingCount = allList.filter((o) => o.syncPending).length;
+      const syncStrip = (pendingCount > 0 && fbDb)
+        ? `<div class="sync-banner-card">
+            <span>⏳ يوجد ${pendingCount} طلب محفوظ محلياً بانتظار المزامنة للسحابة</span>
+            <button type="button" id="btn-admin-sync-pending" class="sync-retry-btn">مزامنة الآن</button>
+          </div>`
+        : '';
       if (allList.length === 0) {
-        ordersTab.innerHTML = `<div class="panel-card empty-cart-box"><p>لا توجد طلبات واردة بعد — أي طلب من أي عميل سيظهر هنا فورًا.</p></div>`;
+        ordersTab.innerHTML = `${syncStrip}<div class="panel-card empty-cart-box"><p>لا توجد طلبات واردة بعد — أي طلب من أي عميل سيظهر هنا فورًا.</p></div>`;
         return;
       }
-      ordersTab.innerHTML = allList
+      ordersTab.innerHTML = syncStrip + allList
         .map((order) => {
           const st = STATUS_META[order.statusIndex] || STATUS_META[0];
           return `
             <div class="order-card" style="margin-bottom:10px;">
               <div class="order-card-head">
-                <strong style="direction:ltr;">${escapeHtml(order.code)}</strong>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <strong style="direction:ltr;">${escapeHtml(order.code)}</strong>
+                  ${order.syncPending ? '<span class="order-sync-badge">⏳ محلي</span>' : ''}
+                </div>
                 <span class="order-status-badge ${st.cls}">${st.label}</span>
               </div>
               <div style="font-size:11.5px; color:#1d4ed8; font-weight:700;">
@@ -8659,6 +8878,18 @@ window.OSAMA_FIREBASE_CONFIG = {
             </div>`;
         })
         .join('');
+
+      $('#btn-admin-sync-pending')?.addEventListener('click', async () => {
+        showToast('جاري مزامنة الطلبات المحلية للسحابة...');
+        const count = await syncPendingOrdersToCloud();
+        if (count > 0) {
+          state.ordersSyncError = '';
+          showToast(`✓ تمت مزامنة ${count} طلب إلى Firebase بنجاح`, 'success');
+        } else if (state.ordersSyncError) {
+          showToast(state.ordersSyncError, 'error', 4600);
+        }
+        renderAdmin();
+      });
 
       ordersTab.querySelectorAll('[data-admin-proof-id]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -8972,10 +9203,18 @@ window.OSAMA_FIREBASE_CONFIG = {
               <input name="instapayHandle" class="text-input" value="${escapeHtml(c.instapayHandle)}" style="direction:ltr;" />
             </div>
           </div>
-          <div class="field-group">
-            <label class="field-label">Google OAuth Client ID (لتفعيل تسجيل الدخول الرسمي)</label>
-            <input name="googleClientId" class="text-input" value="${escapeHtml(c.googleClientId || '')}" style="direction:ltr;" placeholder="xxxx.apps.googleusercontent.com" />
-          </div>
+          ${
+            fbAuth
+              ? `<div class="field-group" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px 12px;">
+                  <span class="field-label" style="color:#065f46;margin:0;">✓ تسجيل الدخول بحساب Google مُفعّل تلقائياً عبر Firebase</span>
+                  <span style="font-size:11.2px;color:#047857;font-weight:700;">لا تحتاجين لإدخال Google OAuth Client ID — كل شيء يعمل مباشرةً عبر مشروع osama-for-print.</span>
+                  <input name="googleClientId" type="hidden" value="${escapeHtml(c.googleClientId || '')}" />
+                </div>`
+              : `<div class="field-group">
+                  <label class="field-label">Google OAuth Client ID (اختياري — بديل قديم قبل ربط Firebase)</label>
+                  <input name="googleClientId" class="text-input" value="${escapeHtml(c.googleClientId || '')}" style="direction:ltr;" placeholder="xxxx.apps.googleusercontent.com" />
+                </div>`
+          }
           <div style="border-top:1px dashed var(--border); padding-top:10px; margin-top:2px;">
             <strong style="font-size:13px; color:#b45309; display:block; margin-bottom:8px;">إعدادات نظام النقاط والبونص</strong>
             <div class="form-grid-2">
@@ -9616,35 +9855,66 @@ window.OSAMA_FIREBASE_CONFIG = {
         }, () => {});
         adminOrdersLoaded = false;
         adminSeenOrderIds = new Set();
-        fbOrdersUnsub = fbDb.collection('orders').orderBy('createdAtMs', 'desc').limit(100).onSnapshot((snap) => {
-          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        // Remove orderBy('createdAtMs') so legacy docs missing createdAtMs are never silently dropped
+        fbOrdersUnsub = fbDb.collection('orders').limit(500).onSnapshot((snap) => {
+          state.ordersSyncError = '';
+          state.ordersSyncState = 'live';
+          const cloudList = snap.docs
+            .map((d) => ({ id: d.id, ...d.data(), syncPending: false }))
+            .sort((a, b) => orderSortTs(b) - orderSortTs(a));
           if (!adminOrdersLoaded) {
-            list.forEach((o) => adminSeenOrderIds.add(o.id));
+            cloudList.forEach((o) => adminSeenOrderIds.add(o.id));
             adminOrdersLoaded = true;
           } else {
-            const newlyArrived = list.filter((o) => !adminSeenOrderIds.has(o.id));
-            list.forEach((o) => adminSeenOrderIds.add(o.id));
+            const newlyArrived = cloudList.filter((o) => !adminSeenOrderIds.has(o.id));
+            cloudList.forEach((o) => adminSeenOrderIds.add(o.id));
             const newestPending = newlyArrived.find((o) => Number(o.statusIndex || 0) === 0);
             if (newestPending) {
               startIncomingOrderAlert(newestPending);
             }
           }
-          state.allOrders = list;
-          state.orders = state.allOrders.filter((o) => String(o.customerEmail || '').toLowerCase() === email);
+          // Merge cloud + local cache so offline/unsynced/legacy orders never vanish
+          const localAll = mergeOrderLists(state.allOrders || [], loadJsonKey(ALL_ORDERS_KEY) || []);
+          const localPendingOnly = localAll.filter((o) => o && o.syncPending);
+          state.allOrders = mergeOrderLists(cloudList, localPendingOnly);
+          const myLocalPending = (state.orders || []).filter((o) => o && o.syncPending && String(o.customerEmail || '').toLowerCase() === email);
+          state.orders = mergeOrderLists(
+            cloudList.filter((o) => String(o.customerEmail || '').toLowerCase() === email),
+            myLocalPending
+          );
+          saveOrdersCacheOnly();
           renderHome();
           if (state.currentView === 'admin') renderAdmin();
           if (state.currentView === 'orders') renderOrders();
           if (state.currentView === 'tracking') renderTracking();
-        }, () => {});
+          if (localPendingOnly.length > 0) syncPendingOrdersToCloud();
+        }, (err) => {
+          state.ordersSyncError = formatFirestoreError(err);
+          state.ordersSyncState = 'error';
+          if (state.currentView === 'admin') renderAdmin();
+          if (state.currentView === 'orders') renderOrders();
+        });
       } else {
         fbOrdersUnsub = fbDb.collection('orders').where('customerEmail', '==', email).onSnapshot((snap) => {
-          state.orders = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+          state.ordersSyncError = '';
+          state.ordersSyncState = 'live';
+          const cloudMine = snap.docs
+            .map((d) => ({ id: d.id, ...d.data(), syncPending: false }))
+            .sort((a, b) => orderSortTs(b) - orderSortTs(a));
+          const cachedMine = loadJsonKey(userDataKey(email))?.orders || [];
+          const localKeep = mergeOrderLists(state.orders || [], cachedMine)
+            .filter((o) => o && o.syncPending);
+          state.orders = mergeOrderLists(cloudMine, localKeep);
+          saveOrdersCacheOnly();
           renderHome();
           if (state.currentView === 'orders') renderOrders();
           if (state.currentView === 'tracking') renderTracking();
-        }, () => {});
+          if (localKeep.length > 0) syncPendingOrdersToCloud();
+        }, (err) => {
+          state.ordersSyncError = formatFirestoreError(err);
+          state.ordersSyncState = 'error';
+          if (state.currentView === 'orders') renderOrders();
+        });
       }
     });
   }
