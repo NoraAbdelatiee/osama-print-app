@@ -115,16 +115,19 @@
     }
   }
 
-  const DEFAULT_ADDRESSES = [
-    {
-      id: 'addr-default',
-      label: 'المنزل',
-      street: 'شارع بورسعيد، بجوار السوق الرئيسي',
-      details: 'عمارة 7، الدور 3، شقة 6',
-      phone: '01012345678',
-      note: 'اتصل قبل الوصول بـ 5 دقائق'
-    }
-  ];
+  const DEFAULT_ADDRESSES = [];
+
+  function isLegacyDummyAddress(a) {
+    if (!a) return true;
+    return (
+      a.id === 'addr-default' ||
+      (String(a.phone || '').trim() === '01012345678' && String(a.street || '').includes('بجوار السوق الرئيسي'))
+    );
+  }
+
+  function cleanAddresses(list) {
+    return Array.isArray(list) ? list.filter((a) => !isLegacyDummyAddress(a)) : [];
+  }
 
   function loadJsonKey(key) {
     try {
@@ -192,8 +195,8 @@
     editingCartItemId: null,
     cart: savedUserBucket?.cart || [],
     appliedCoupon: savedUserBucket?.appliedCoupon || '',
-    addresses: savedUserBucket?.addresses || DEFAULT_ADDRESSES.map((a) => ({ ...a })),
-    selectedAddressId: savedUserBucket?.selectedAddressId || 'addr-default',
+    addresses: cleanAddresses(savedUserBucket?.addresses),
+    selectedAddressId: savedUserBucket?.selectedAddressId === 'addr-default' ? '' : (savedUserBucket?.selectedAddressId || ''),
     paymentMethod: 'cod',
     codChange: 'المبلغ بالضبط',
     orders: savedUserBucket?.orders || [],
@@ -398,8 +401,10 @@
   function applyUserBucket(bucket, carryGuestCart = null) {
     state.cart = carryGuestCart && carryGuestCart.length > 0 ? carryGuestCart : bucket?.cart || [];
     state.appliedCoupon = bucket?.appliedCoupon || '';
-    state.addresses = bucket?.addresses || DEFAULT_ADDRESSES.map((a) => ({ ...a }));
-    state.selectedAddressId = bucket?.selectedAddressId || state.addresses[0]?.id || 'addr-default';
+    state.addresses = cleanAddresses(bucket?.addresses);
+    state.selectedAddressId = state.addresses.some((a) => a.id === bucket?.selectedAddressId)
+      ? bucket.selectedAddressId
+      : (state.addresses[0]?.id || '');
     state.orders = bucket?.orders || [];
     state.bonusPoints = Number.isFinite(Number(bucket?.bonusPoints))
       ? Math.max(0, Math.round(Number(bucket.bonusPoints)))
@@ -1129,8 +1134,10 @@
       const govSuffix = addr?.zone === 'governorate' && addr.governorate ? ` (${addr.governorate})` : '';
       homeAddrEl.textContent = addr
         ? `التوصيل إلى: ${addr.label}${govSuffix} - ${addr.street}`
-        : 'اختر عنوان التوصيل';
+        : 'أضف عنوان التوصيل';
     }
+    const homeAddrAct = $('#home-address-action');
+    if (homeAddrAct) homeAddrAct.textContent = addr ? 'تغيير' : 'إضافة';
 
     // Home Track Order Card
     const latestOrder = state.orders[0];
@@ -2129,7 +2136,9 @@
     const addrGovTag = addr?.zone === 'governorate' && addr.governorate ? ` [${addr.governorate}]` : '';
     $('#cart-address-label').textContent = addr
       ? `${addr.label}${addrGovTag} - ${addr.street}${addr.details ? ` (${addr.details})` : ''}`
-      : 'اختر عنوان التوصيل';
+      : 'أضف عنوان التوصيل';
+    const cartAddrAct = $('#cart-address-action');
+    if (cartAddrAct) cartAddrAct.textContent = addr ? 'تغيير' : 'إضافة';
 
     const payBtn = $('#btn-go-payment');
     payBtn.disabled = state.cart.length === 0;
@@ -2179,6 +2188,10 @@
 
   function renderAddresses() {
     const container = $('#saved-addresses-list');
+    if (state.addresses.length === 0) {
+      container.innerHTML = `<div class="panel-card" style="text-align:center;font-size:12.5px;color:var(--text-muted);font-weight:700;padding:12px;">لا توجد عناوين محفوظة بعد — أضف عنوان التوصيل ورقم الموبايل بالأسفل.</div>`;
+      return;
+    }
     container.innerHTML = state.addresses
       .map(
         (addr) => `
@@ -2279,7 +2292,7 @@
     const addr = getSelectedAddress();
     if (!addr) {
       openSheet('sheet-address');
-      showToast('من فضلك اختر عنوان التوصيل أولًا');
+      showToast('من فضلك أضف عنوان التوصيل ورقم الموبايل أولًا', 'error');
       return;
     }
 
@@ -3871,9 +3884,19 @@
       fbUserUnsub = fbDb.collection('users').doc(email).onSnapshot((doc) => {
         if (doc.exists) {
           const data = doc.data();
-          if (Array.isArray(data.addresses) && data.addresses.length > 0) {
-            state.addresses = data.addresses;
-            state.selectedAddressId = data.selectedAddressId || data.addresses[0].id;
+          if (Array.isArray(data.addresses)) {
+            const cleaned = cleanAddresses(data.addresses);
+            state.addresses = cleaned;
+            state.selectedAddressId = cleaned.some((a) => a.id === data.selectedAddressId)
+              ? data.selectedAddressId
+              : (cleaned[0]?.id || '');
+            // Also clean legacy dummy address out of Firestore user profile if it existed
+            if (cleaned.length !== data.addresses.length && fbDb && fbAuth?.currentUser) {
+              fbDb.collection('users').doc(email).set({
+                addresses: cleaned,
+                selectedAddressId: state.selectedAddressId
+              }, { merge: true }).catch(() => {});
+            }
           }
           if (Number.isFinite(Number(data.bonusPoints))) {
             state.bonusPoints = Math.max(0, Math.round(Number(data.bonusPoints)));
@@ -3956,6 +3979,14 @@
         });
       }
     });
+  }
+
+  // Remove legacy dummy default address from previously saved localStorage if present
+  if (savedUserBucket?.addresses && cleanAddresses(savedUserBucket.addresses).length !== savedUserBucket.addresses.length) {
+    if (!state.addresses.some((a) => a.id === state.selectedAddressId)) {
+      state.selectedAddressId = state.addresses[0]?.id || '';
+    }
+    persist();
   }
 
   // Initialize
