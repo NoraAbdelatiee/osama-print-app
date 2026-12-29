@@ -811,35 +811,91 @@
     return Math.round(Math.max(0, Number(pts || 0)) * getPointValueEgp() * 100) / 100;
   }
 
+  function getEffectivePrintRange(item) {
+    const totalPages = Math.max(1, Math.min(10000, parseInt(item?.pages, 10) || 1));
+    if (!item || item.pageRangeMode !== 'range' || totalPages <= 1) {
+      return { mode: 'all', totalPages, from: 1, to: totalPages, printCount: totalPages, isCustom: false };
+    }
+    let from = parseInt(item.pageFrom, 10);
+    let to = parseInt(item.pageTo, 10);
+    if (!Number.isFinite(from) || from < 1) from = 1;
+    if (!Number.isFinite(to) || to < 1) to = totalPages;
+    from = Math.min(from, totalPages);
+    to = Math.min(to, totalPages);
+    if (from > to) {
+      const tmp = from;
+      from = to;
+      to = tmp;
+    }
+    const isCustom = !(from === 1 && to === totalPages);
+    return { mode: 'range', totalPages, from, to, printCount: to - from + 1, isCustom };
+  }
+
+  function normalizeDraftPageRange(draft) {
+    if (!draft) return;
+    const totalPages = Math.max(1, Math.min(10000, parseInt(draft.pages, 10) || 1));
+    draft.pages = totalPages;
+    if (totalPages <= 1 || draft.pageRangeMode !== 'range') {
+      draft.pageRangeMode = 'all';
+      draft.pageFrom = 1;
+      draft.pageTo = totalPages;
+      return;
+    }
+    let from = parseInt(draft.pageFrom, 10);
+    let to = parseInt(draft.pageTo, 10);
+    if (!Number.isFinite(from) || from < 1) from = 1;
+    if (!Number.isFinite(to) || to < 1) to = totalPages;
+    from = Math.min(from, totalPages);
+    to = Math.min(to, totalPages);
+    if (from > to) {
+      const tmp = from;
+      from = to;
+      to = tmp;
+    }
+    draft.pageFrom = from;
+    draft.pageTo = to;
+  }
+
+  function formatPrintRangeLabel(item) {
+    const r = getEffectivePrintRange(item);
+    if (r.totalPages <= 1) return 'صفحة واحدة';
+    if (r.isCustom) return `من ص ${r.from} إلى ص ${r.to} (${r.printCount} من ${r.totalPages} صفحة)`;
+    return `الملف بالكامل (1 – ${r.totalPages})`;
+  }
+
   function calcPrintItemPrice(item) {
     const cfg = state.config;
+    const range = getEffectivePrintRange(item);
+    const billablePages = range.printCount;
+    const copies = Math.max(1, Number(item.copies) || 1);
     const baseSingle = item.colorMode === 'color' ? Number(cfg.priceColor) : Number(cfg.priceBw);
     const paperExtra = item.paperQuality === 'photo' ? Number(cfg.pricePhotoExtra) : 0;
     const singleSheetRate = baseSingle + paperExtra;
     const doubleSheetRate = Number(cfg.priceDoubleSided ?? 1.0) + paperExtra;
 
-    let rawSingleTotal = singleSheetRate * item.pages * item.copies;
+    let rawSingleTotal = singleSheetRate * billablePages * copies;
     let pagesCost = rawSingleTotal;
     let doubleSavings = 0;
 
     if (item.sides === 'double') {
-      if (item.pages === 1) {
-        pagesCost = doubleSheetRate * item.copies;
+      if (billablePages === 1) {
+        pagesCost = doubleSheetRate * copies;
         doubleSavings = 0;
       } else {
-        const fullDoubleSheets = Math.floor(item.pages / 2);
-        const remSingle = item.pages % 2;
-        pagesCost = (fullDoubleSheets * doubleSheetRate + remSingle * singleSheetRate) * item.copies;
+        const fullDoubleSheets = Math.floor(billablePages / 2);
+        const remSingle = billablePages % 2;
+        pagesCost = (fullDoubleSheets * doubleSheetRate + remSingle * singleSheetRate) * copies;
         doubleSavings = Math.max(0, Math.round((rawSingleTotal - pagesCost) * 100) / 100);
       }
     }
 
-    const finishFee = Number(cfg.finishingFees?.[item.finishing] ?? 0) * item.copies;
+    const finishFee = Number(cfg.finishingFees?.[item.finishing] ?? 0) * copies;
     const total = Math.max(0, Math.round((pagesCost + finishFee) * 100) / 100);
     return {
-      unit: total / Math.max(1, item.copies),
+      unit: total / copies,
       total,
-      savings: doubleSavings
+      savings: doubleSavings,
+      billablePages
     };
   }
 
@@ -1545,6 +1601,7 @@
   function makeDraftFromFile({ name, mime, size, previewUrl, pages, pageSource }) {
     const ext = getFileExt(name);
     const isImage = isImageFile(name, mime);
+    const totalPages = Math.max(1, Math.min(10000, Number(pages) || 1));
     return {
       id: uid('file'),
       name,
@@ -1553,7 +1610,10 @@
       size,
       previewUrl: previewUrl || '',
       service: 'docs',
-      pages: Math.max(1, Math.min(10000, Number(pages) || 1)),
+      pages: totalPages,
+      pageRangeMode: 'all',
+      pageFrom: 1,
+      pageTo: totalPages,
       pageSource: pageSource || (isImage ? 'image' : 'auto'),
       copies: 1,
       colorMode: isImage ? 'color' : 'bw',
@@ -1905,15 +1965,88 @@
     }
 
     // Copies & pages
+    const effRange = getEffectivePrintRange(draft);
     $('#copies-val').textContent = String(draft.copies);
     $('#input-doc-pages').value = String(draft.pages);
-    $('#copies-sublabel').textContent = `صفحة ${draft.pages} × ${draft.copies}`;
+    $('#copies-sublabel').textContent = effRange.isCustom
+      ? `${effRange.printCount} صفحة مطبوعة × ${draft.copies}`
+      : `صفحة ${draft.pages} × ${draft.copies}`;
     const pageBadge = $('#doc-pages-source');
     if (pageBadge) {
       const meta = getPageSourceMeta(draft.pageSource || (draft.isImage ? 'image' : 'auto'));
       pageBadge.className = `page-source-badge ${meta.cls}`;
       pageBadge.textContent = meta.text;
     }
+
+    // Preview pill caption reflects custom page range clearly
+    const capEl = $('#preview-pill-caption');
+    if (capEl) {
+      capEl.textContent = effRange.isCustom
+        ? `${draft.name} • ص ${effRange.from}–${effRange.to} من ${effRange.totalPages}`
+        : `${draft.name} • الصفحة 1 من ${draft.pages}`;
+    }
+
+    // Page Range Selector UI
+    const rangeCard = $('#page-range-card');
+    if (rangeCard) {
+      const showRange = draft.pages > 1;
+      rangeCard.hidden = !showRange;
+      if (showRange) {
+        const isRangeMode = draft.pageRangeMode === 'range';
+        const btnAll = $('#btn-range-all');
+        const btnCustom = $('#btn-range-custom');
+        const inputsWrap = $('#page-range-inputs');
+        const fromInput = $('#input-page-from');
+        const toInput = $('#input-page-to');
+        const summaryEl = $('#page-range-summary');
+        const hintEl = $('#page-range-hint');
+
+        if (btnAll) btnAll.classList.toggle('is-active', !isRangeMode);
+        if (btnCustom) btnCustom.classList.toggle('is-active', isRangeMode);
+        if (inputsWrap) inputsWrap.hidden = !isRangeMode;
+
+        if (fromInput) {
+          fromInput.max = String(draft.pages);
+          if (document.activeElement !== fromInput) {
+            fromInput.value = String(isRangeMode ? (draft.pageFrom ?? 1) : 1);
+          }
+        }
+        if (toInput) {
+          toInput.max = String(draft.pages);
+          if (document.activeElement !== toInput) {
+            toInput.value = String(isRangeMode ? (draft.pageTo ?? draft.pages) : draft.pages);
+          }
+        }
+
+        if (summaryEl) {
+          summaryEl.textContent = effRange.isCustom
+            ? `من ${effRange.from} إلى ${effRange.to} (${effRange.printCount} صفحة)`
+            : `الملف بالكامل (1 – ${draft.pages})`;
+          summaryEl.classList.toggle('is-custom', effRange.isCustom);
+        }
+
+        if (hintEl) {
+          const rawFrom = parseInt(draft.pageFrom, 10);
+          const rawTo = parseInt(draft.pageTo, 10);
+          if (isRangeMode && (Number.isFinite(rawFrom) && Number.isFinite(rawTo) && rawFrom > rawTo)) {
+            hintEl.hidden = false;
+            hintEl.className = 'page-range-hint is-error';
+            hintEl.textContent = `تنبيه: «من صفحة» (${rawFrom}) أكبر من «إلى صفحة» (${rawTo}) — سيتم الترتيب تلقائياً عند التأكيد (${effRange.from} – ${effRange.to}).`;
+          } else if (isRangeMode && ((Number.isFinite(rawFrom) && rawFrom > draft.pages) || (Number.isFinite(rawTo) && rawTo > draft.pages))) {
+            hintEl.hidden = false;
+            hintEl.className = 'page-range-hint is-error';
+            hintEl.textContent = `الحد الأقصى لهذا الملف هو ${draft.pages} صفحة.`;
+          } else if (isRangeMode && effRange.isCustom) {
+            hintEl.hidden = false;
+            hintEl.className = 'page-range-hint';
+            hintEl.textContent = `سيتم طباعة ${effRange.printCount} صفحة فقط (من ص ${effRange.from} حتى ص ${effRange.to}) من أصل ${draft.pages} صفحة، وتم حساب السعر على ${effRange.printCount} صفحة.`;
+          } else {
+            hintEl.hidden = true;
+          }
+        }
+      }
+    }
+
     $('#input-print-note').value = draft.note || '';
 
     // Highlight selected option cards
@@ -1924,12 +2057,12 @@
       btn.classList.toggle('is-selected', String(draft[opt]) === String(val));
     });
 
-    // Total across all draft files
+    // Total across all draft files (using effective printed pages)
     const totals = state.draftFiles.reduce(
       (acc, f) => {
         const res = calcPrintItemPrice(f);
         acc.price += res.total;
-        acc.pages += f.pages * f.copies;
+        acc.pages += res.billablePages * Math.max(1, Number(f.copies) || 1);
         return acc;
       },
       { price: 0, pages: 0 }
@@ -1938,13 +2071,16 @@
     $('#details-total-price').textContent = fmt(totals.price);
     const countLabel =
       state.draftFiles.length === 1
-        ? `1 مستند، ${totals.pages} صفحة`
+        ? effRange.isCustom
+          ? `1 مستند، ${totals.pages} صفحة (من ${effRange.from} إلى ${effRange.to})`
+          : `1 مستند، ${totals.pages} صفحة`
         : `${state.draftFiles.length} ملفات، ${totals.pages} صفحة`;
     $('#details-total-sub').textContent = countLabel;
   }
 
   function commitDraftToCart() {
     if (state.draftFiles.length === 0) return;
+    state.draftFiles.forEach((f) => normalizeDraftPageRange(f));
 
     if (state.editingCartItemId) {
       const idx = state.cart.findIndex((i) => i.id === state.editingCartItemId);
@@ -1972,13 +2108,15 @@
   /* ----------------------------------------------------------
      VIEW 4: CART & UPSELL
      ---------------------------------------------------------- */
-  function describePrintOptions(item) {
+  function describePrintOptions(item, includeRange = true) {
+    const r = getEffectivePrintRange(item);
     const parts = [
       item.colorMode === 'color' ? 'ملوّن' : 'أبيض وأسود',
       item.sides === 'double' ? 'وجهين' : 'وجه واحد',
       item.orientation === 'landscape' ? 'أفقي' : 'عمودي',
       item.paperQuality === 'photo' ? 'ورق صور' : 'قياسي'
     ];
+    if (includeRange && r.isCustom) parts.push(`صفحات من ${r.from} إلى ${r.to} (${r.printCount} من ${r.totalPages})`);
     if (item.finishing && item.finishing !== 'none') parts.push(FINISHING_LABELS[item.finishing]);
     return parts.join('، ');
   }
@@ -2042,8 +2180,8 @@
                 <div class="cart-thumb">${thumb}</div>
                 <div class="cart-item-info">
                   <p class="cart-item-name">${escapeHtml(item.name)}</p>
-                  <p class="cart-item-meta">${item.pages} صفحة</p>
-                  <p class="cart-item-meta">${escapeHtml(describePrintOptions(item))}</p>
+                  <p class="cart-item-meta">${escapeHtml(formatPrintRangeLabel(item))}</p>
+                  <p class="cart-item-meta">${escapeHtml(describePrintOptions(item, false))}</p>
                   <button type="button" class="cart-edit-btn" data-edit-item="${item.id}">تعديل</button>
                 </div>
                 <div class="cart-item-side">
@@ -2093,7 +2231,9 @@
           const found = state.cart.find((i) => i.id === id);
           if (!found) return;
           state.editingCartItemId = id;
-          state.draftFiles = [{ ...found }];
+          const editable = { ...found };
+          normalizeDraftPageRange(editable);
+          state.draftFiles = [editable];
           state.activeDraftIndex = 0;
           showView('details');
         });
@@ -2418,8 +2558,10 @@
 
     order.items.forEach((item, i) => {
       if (item.type === 'print') {
+        const r = getEffectivePrintRange(item);
+        const rangeInfo = r.isCustom ? ` [من ص ${r.from} إلى ص ${r.to} من أصل ${r.totalPages}]` : '';
         lines.push(
-          `${i + 1}) ${item.name} — ${describePrintOptions(item)} (${item.copies} نسخة × ${item.pages} صفحة)`
+          `${i + 1}) ${item.name} — ${describePrintOptions(item, false)} (${item.copies} نسخة × ${r.printCount} صفحة${rangeInfo})`
         );
         if (item.note) lines.push(`   ملاحظة: ${item.note}`);
       } else {
@@ -2907,6 +3049,31 @@
               <div style="font-size:12px; color:var(--text-main); font-weight:700;">
                 الإجمالي: ${fmt(order.totals.grandTotal)} • ${escapeHtml(order.paymentLabel)}
               </div>
+              ${
+                Array.isArray(order.items) && order.items.length > 0
+                  ? `<div class="admin-order-items-box">
+                      ${order.items
+                        .map((item) => {
+                          if (item.type === 'print') {
+                            const r = getEffectivePrintRange(item);
+                            return `<div class="admin-order-item-row">
+                              <strong style="word-break:break-word;">${escapeHtml(item.name || 'ملف طباعة')} (${item.copies || 1} نسخة)</strong>
+                              <span style="color:var(--text-secondary);">${escapeHtml(describePrintOptions(item, false))}</span>
+                              ${
+                                r.isCustom
+                                  ? `<span class="admin-range-tag">طباعة من ص ${r.from} إلى ص ${r.to} (${r.printCount} من ${r.totalPages} صفحة)</span>`
+                                  : r.totalPages > 1
+                                  ? `<span style="font-size:10.5px; color:var(--text-muted); font-weight:700;">الملف بالكامل (1 – ${r.totalPages} صفحة)</span>`
+                                  : ''
+                              }
+                            </div>`;
+                          }
+                          return `<div class="admin-order-item-row"><strong>${escapeHtml(item.name || 'عنصر')} × ${item.qty || 1}</strong></div>`;
+                        })
+                        .join('')}
+                    </div>`
+                  : ''
+              }
               ${
                 order.instapayProofUrl
                   ? `<div class="order-proof-strip">
@@ -3569,6 +3736,12 @@
       if (!d) return;
       d.pages = Math.min(10000, d.pages + 1);
       d.pageSource = 'manual_edited';
+      if (d.pageRangeMode !== 'range') {
+        d.pageFrom = 1;
+        d.pageTo = d.pages;
+      } else {
+        normalizeDraftPageRange(d);
+      }
       renderDetails();
     });
     $('#btn-pages-minus').addEventListener('click', () => {
@@ -3576,6 +3749,7 @@
       if (!d) return;
       d.pages = Math.max(1, d.pages - 1);
       d.pageSource = 'manual_edited';
+      normalizeDraftPageRange(d);
       renderDetails();
     });
     $('#input-doc-pages').addEventListener('input', (e) => {
@@ -3583,6 +3757,63 @@
       if (!d) return;
       d.pages = Math.max(1, Math.min(10000, parseInt(e.target.value, 10) || 1));
       d.pageSource = 'manual_edited';
+      if (d.pageRangeMode !== 'range' || d.pages <= 1) {
+        d.pageRangeMode = 'all';
+        d.pageFrom = 1;
+        d.pageTo = d.pages;
+      } else {
+        normalizeDraftPageRange(d);
+      }
+      renderDetails();
+    });
+
+    // Page Range Selector (Default: whole file 1 -> end)
+    $('#btn-range-all')?.addEventListener('click', () => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      d.pageRangeMode = 'all';
+      d.pageFrom = 1;
+      d.pageTo = d.pages;
+      renderDetails();
+    });
+    $('#btn-range-custom')?.addEventListener('click', () => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d || d.pages <= 1) return;
+      d.pageRangeMode = 'range';
+      if (!Number.isFinite(parseInt(d.pageFrom, 10)) || parseInt(d.pageFrom, 10) < 1) d.pageFrom = 1;
+      if (!Number.isFinite(parseInt(d.pageTo, 10)) || parseInt(d.pageTo, 10) < 1) d.pageTo = d.pages;
+      normalizeDraftPageRange(d);
+      renderDetails();
+      setTimeout(() => $('#input-page-from')?.focus(), 40);
+    });
+    $('#input-page-from')?.addEventListener('input', (e) => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      d.pageRangeMode = 'range';
+      const val = parseInt(e.target.value, 10);
+      if (Number.isFinite(val)) d.pageFrom = val;
+      renderDetails();
+    });
+    $('#input-page-from')?.addEventListener('change', () => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      const val = parseInt(d.pageFrom, 10);
+      d.pageFrom = Number.isFinite(val) ? Math.max(1, Math.min(d.pages, val)) : 1;
+      renderDetails();
+    });
+    $('#input-page-to')?.addEventListener('input', (e) => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      d.pageRangeMode = 'range';
+      const val = parseInt(e.target.value, 10);
+      if (Number.isFinite(val)) d.pageTo = val;
+      renderDetails();
+    });
+    $('#input-page-to')?.addEventListener('change', () => {
+      const d = state.draftFiles[state.activeDraftIndex];
+      if (!d) return;
+      const val = parseInt(d.pageTo, 10);
+      d.pageTo = Number.isFinite(val) ? Math.max(1, Math.min(d.pages, val)) : d.pages;
       renderDetails();
     });
 

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=25" />
+  <link rel="stylesheet" href="styles.css?v=26" />
 </head>
 <body>
   <div class="app-stage">
@@ -358,6 +358,30 @@
                 <input id="input-doc-pages" type="number" min="1" max="10000" value="1" aria-label="عدد الصفحات" />
                 <button id="btn-pages-minus" type="button" aria-label="تقليل عدد الصفحات">−</button>
               </div>
+            </div>
+
+            <!-- Page Range Selector (default: whole file from page 1 to end) -->
+            <div id="page-range-card" class="page-range-card" hidden>
+              <div class="page-range-head">
+                <span class="page-count-label">نطاق الطباعة</span>
+                <span id="page-range-summary" class="page-range-badge">الملف بالكامل (1 – 1)</span>
+              </div>
+              <div class="page-range-toggle" role="group" aria-label="تحديد نطاق صفحات الطباعة">
+                <button id="btn-range-all" type="button" class="range-pill-btn is-active" data-range-mode="all">الكل (من 1 للنهاية)</button>
+                <button id="btn-range-custom" type="button" class="range-pill-btn" data-range-mode="range">تحديد صفحات (من – إلى)</button>
+              </div>
+              <div id="page-range-inputs" class="page-range-inputs" hidden>
+                <label class="range-field">
+                  <span>من صفحة</span>
+                  <input id="input-page-from" type="number" inputmode="numeric" min="1" max="10000" value="1" aria-label="من صفحة" />
+                </label>
+                <span class="range-arrow" aria-hidden="true">←</span>
+                <label class="range-field">
+                  <span>إلى صفحة</span>
+                  <input id="input-page-to" type="number" inputmode="numeric" min="1" max="10000" value="1" aria-label="إلى صفحة" />
+                </label>
+              </div>
+              <p id="page-range-hint" class="page-range-hint" hidden></p>
             </div>
 
             <!-- Document Print Options -->
@@ -1087,7 +1111,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js?v=25"></script>
-  <script src="app.js?v=25"></script>
+  <script src="firebase-config.js?v=26"></script>
+  <script src="app.js?v=26"></script>
 </body>
 </html>
