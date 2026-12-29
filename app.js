@@ -129,6 +129,36 @@
     return Array.isArray(list) ? list.filter((a) => !isLegacyDummyAddress(a)) : [];
   }
 
+  function addressFingerprint(a) {
+    if (!a) return '';
+    return [
+      String(a.phone || '').replace(/[^\d]/g, ''),
+      String(a.street || '').trim().toLowerCase(),
+      String(a.zone || 'local').trim().toLowerCase(),
+      String(a.governorate || '').trim().toLowerCase()
+    ].join('|');
+  }
+
+  function mergeAddresses(primaryList, secondaryList, excludedIds = null) {
+    const out = [];
+    const seenIds = new Set();
+    const seenFps = new Set();
+    const pushIfNew = (raw) => {
+      if (!raw || isLegacyDummyAddress(raw)) return;
+      const id = String(raw.id || '').trim();
+      if (id && excludedIds && excludedIds.has(id)) return;
+      const fp = addressFingerprint(raw);
+      if (id && seenIds.has(id)) return;
+      if (fp && fp !== '||local|' && seenFps.has(fp)) return;
+      if (id) seenIds.add(id);
+      if (fp && fp !== '||local|') seenFps.add(fp);
+      out.push(raw);
+    };
+    cleanAddresses(primaryList).forEach(pushIfNew);
+    cleanAddresses(secondaryList).forEach(pushIfNew);
+    return out;
+  }
+
   function loadJsonKey(key) {
     try {
       const raw = localStorage.getItem(key);
@@ -168,6 +198,9 @@
   let fbOrdersUnsub = null;
   let fbUserUnsub = null;
   let fbUsersUnsub = null;
+  let cloudUserLoaded = false;
+  let userAddressesDirty = false;
+  const sessionDeletedAddrIds = new Set();
   if (fbEnabled) {
     try {
       fbApp = firebase.apps?.length ? firebase.app() : firebase.initializeApp(fbCfg);
@@ -180,9 +213,17 @@
 
   const saved = loadPersisted();
   const savedUser = fbAuth ? null : (saved?.user?.email ? saved.user : null);
-  const savedUserBucket = savedUser ? loadJsonKey(userDataKey(savedUser.email)) : saved;
+  const lastKnownEmail = saved?.user?.email ? String(saved.user.email).trim().toLowerCase() : '';
+  const savedUserBucket = savedUser
+    ? loadJsonKey(userDataKey(savedUser.email))
+    : (lastKnownEmail ? loadJsonKey(userDataKey(lastKnownEmail)) : saved);
   // Always load fresh DEFAULT_CONFIG when offline/static so GitHub updates reach every browser immediately
   const migratedConfig = { ...DEFAULT_CONFIG };
+
+  const initialAddresses = mergeAddresses(savedUserBucket?.addresses, saved?.addresses);
+  const initialSelectedAddr = savedUserBucket?.selectedAddressId && savedUserBucket.selectedAddressId !== 'addr-default'
+    ? savedUserBucket.selectedAddressId
+    : (saved?.selectedAddressId && saved.selectedAddressId !== 'addr-default' ? saved.selectedAddressId : '');
 
   const state = {
     config: migratedConfig,
@@ -193,10 +234,12 @@
     draftFiles: [],
     activeDraftIndex: 0,
     editingCartItemId: null,
-    cart: savedUserBucket?.cart || [],
+    cart: savedUserBucket?.cart || saved?.cart || [],
     appliedCoupon: savedUserBucket?.appliedCoupon || '',
-    addresses: cleanAddresses(savedUserBucket?.addresses),
-    selectedAddressId: savedUserBucket?.selectedAddressId === 'addr-default' ? '' : (savedUserBucket?.selectedAddressId || ''),
+    addresses: initialAddresses,
+    selectedAddressId: initialAddresses.some((a) => a.id === initialSelectedAddr)
+      ? initialSelectedAddr
+      : (initialAddresses[0]?.id || ''),
     paymentMethod: 'cod',
     codChange: 'المبلغ بالضبط',
     orders: savedUserBucket?.orders || [],
@@ -336,14 +379,40 @@
     });
   }
 
-  function persist() {
+  function saveLocalUserSnapshot(email) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail) return;
+    const k = userDataKey(cleanEmail);
+    const existing = loadJsonKey(k) || {};
+    const payload = {
+      ...existing,
+      cart: buildLeanCart(),
+      appliedCoupon: state.appliedCoupon,
+      addresses: cleanAddresses(state.addresses),
+      selectedAddressId: state.selectedAddressId,
+      orders: stripOrdersForLocalCache(mergeOrderLists(state.orders || [], existing.orders || []).slice(0, 200), 3),
+      bonusPoints: Math.max(0, Math.round(Number(state.bonusPoints || 0))),
+      bonusHistory: (state.bonusHistory || []).slice(0, 60)
+    };
+    if (!safeSetStorage(k, payload)) {
+      safeSetStorage(k, {
+        ...payload,
+        orders: stripOrdersForLocalCache(payload.orders, 0)
+      });
+    }
+  }
+
+  function persist(opts = {}) {
     try {
+      const skipCloud = Boolean(opts && opts.skipCloud);
       const leanCart = buildLeanCart();
+      const cleanedAddrs = cleanAddresses(state.addresses);
+      state.addresses = cleanedAddrs;
       const safeOrders = stripOrdersForLocalCache(state.orders.slice(0, 200), 3);
       const userPayload = {
         cart: leanCart,
         appliedCoupon: state.appliedCoupon,
-        addresses: state.addresses,
+        addresses: cleanedAddrs,
         selectedAddressId: state.selectedAddressId,
         orders: safeOrders,
         bonusPoints: Math.max(0, Math.round(Number(state.bonusPoints || 0))),
@@ -363,29 +432,43 @@
       }
 
       if (state.user?.email) {
-        if (!safeSetStorage(userDataKey(state.user.email), userPayload)) {
-          safeSetStorage(userDataKey(state.user.email), {
+        const cleanEmail = state.user.email.toLowerCase();
+        if (!safeSetStorage(userDataKey(cleanEmail), userPayload)) {
+          safeSetStorage(userDataKey(cleanEmail), {
             ...userPayload,
             orders: stripOrdersForLocalCache(state.orders.slice(0, 200), 0)
           });
         }
-        if (fbDb && fbAuth?.currentUser) {
-          const selAddr = state.addresses.find((a) => a.id === state.selectedAddressId) || state.addresses[0];
-          const realPhone = (selAddr && selAddr.id !== 'addr-default' && selAddr.phone && selAddr.phone !== '01012345678')
-            ? String(selAddr.phone).trim()
-            : '';
+        // Only push addresses to Firestore once cloud profile has loaded OR user explicitly modified an address
+        // so an offline/early boot can never overwrite saved cloud addresses with [].
+        if (!skipCloud && fbDb && fbAuth?.currentUser) {
+          const canWriteAddresses = cloudUserLoaded || userAddressesDirty;
           const profileUpdate = {
-            email: state.user.email.toLowerCase(),
+            email: cleanEmail,
             name: state.user.name,
             picture: state.user.picture || '',
-            addresses: state.addresses,
-            selectedAddressId: state.selectedAddressId,
             bonusPoints: userPayload.bonusPoints,
             bonusHistory: userPayload.bonusHistory,
             updatedAtMs: Date.now()
           };
-          if (realPhone) profileUpdate.phone = realPhone;
-          fbDb.collection('users').doc(state.user.email.toLowerCase()).set(profileUpdate, { merge: true }).catch(() => {});
+          if (canWriteAddresses) {
+            const selAddr = cleanedAddrs.find((a) => a.id === state.selectedAddressId) || cleanedAddrs[0];
+            const realPhone = (selAddr && selAddr.id !== 'addr-default' && selAddr.phone && selAddr.phone !== '01012345678')
+              ? String(selAddr.phone).trim()
+              : '';
+            profileUpdate.addresses = cleanedAddrs;
+            profileUpdate.selectedAddressId = state.selectedAddressId;
+            if (realPhone) profileUpdate.phone = realPhone;
+          }
+          fbDb.collection('users').doc(cleanEmail).set(profileUpdate, { merge: true })
+            .then(() => {
+              if (canWriteAddresses) userAddressesDirty = false;
+            })
+            .catch((err) => {
+              if (userAddressesDirty) {
+                console.warn('Address cloud sync warning:', err);
+              }
+            });
         }
       }
 
@@ -420,6 +503,8 @@
       return false;
     }
     const guestCart = !state.user && state.cart.length > 0 ? [...state.cart] : null;
+    const guestAddrs = !state.user ? cleanAddresses(state.addresses) : [];
+    const guestOrders = !state.user ? (state.orders || []).filter((o) => o && (o.customerEmail === 'زائر' || String(o.customerEmail || '').toLowerCase() === email)) : [];
     state.user = {
       email,
       name: String(profile.name || email.split('@')[0]).trim(),
@@ -428,6 +513,14 @@
     };
     const bucket = loadJsonKey(userDataKey(email));
     applyUserBucket(bucket, bucket?.cart?.length ? null : guestCart);
+    if (guestAddrs.length > 0) {
+      state.addresses = mergeAddresses(state.addresses, guestAddrs);
+      if (!state.selectedAddressId) state.selectedAddressId = state.addresses[0]?.id || '';
+      userAddressesDirty = true;
+    }
+    if (guestOrders.length > 0) {
+      state.orders = mergeOrderLists(state.orders, guestOrders);
+    }
     persist();
     renderAuthUI();
     renderHome();
@@ -454,11 +547,14 @@
     if (window.google?.accounts?.id?.disableAutoSelect) {
       try { window.google.accounts.id.disableAutoSelect(); } catch {}
     }
-    persist();
+    persist({ skipCloud: true });
+    cloudUserLoaded = false;
+    userAddressesDirty = false;
+    sessionDeletedAddrIds.clear();
     state.user = null;
     const guest = loadJsonKey(STORAGE_KEY) || {};
-    applyUserBucket(guest);
-    persist();
+    applyUserBucket(guest?.user ? {} : guest);
+    persist({ skipCloud: true });
     renderAuthUI();
     if (state.currentView === 'admin') showView('home');
     else renderHome();
@@ -2329,31 +2425,60 @@
   function renderAddresses() {
     const container = $('#saved-addresses-list');
     if (state.addresses.length === 0) {
-      container.innerHTML = `<div class="panel-card" style="text-align:center;font-size:12.5px;color:var(--text-muted);font-weight:700;padding:12px;">لا توجد عناوين محفوظة بعد — أضف عنوان التوصيل ورقم الموبايل بالأسفل.</div>`;
+      container.innerHTML = `<div class="panel-card" style="text-align:center;font-size:12.5px;color:var(--text-muted);font-weight:700;padding:12px;">لا توجد عناوين محفوظة بعد — أضف عنوان التوصيل ورقم الموبايل بالأسفل وسيتم حفظه تلقائياً لكل الطلبات القادمة.</div>`;
       return;
     }
     container.innerHTML = state.addresses
       .map(
-        (addr) => `
-      <button type="button" class="saved-addr-card ${addr.id === state.selectedAddressId ? 'is-selected' : ''}" data-pick-addr="${addr.id}">
-        <div style="flex:1; min-width:0;">
+        (addr) => {
+          const isSel = addr.id === state.selectedAddressId || (!state.selectedAddressId && state.addresses[0]?.id === addr.id);
+          return `
+      <div class="saved-addr-card ${isSel ? 'is-selected' : ''}" data-pick-addr="${escapeHtml(addr.id)}">
+        <div class="addr-card-pick">
           <div style="font-size:13.5px; font-weight:800; color:var(--text-main);">${escapeHtml(addr.label)}${addr.zone === 'governorate' ? `<span class="gov-badge">🚚 ${escapeHtml(addr.governorate || 'محافظة')}</span>` : ''} • <span style="direction:ltr; display:inline-block;">${escapeHtml(addr.phone)}</span></div>
           <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(addr.street)} ${addr.details ? `— ${escapeHtml(addr.details)}` : ''}</div>
           ${addr.note ? `<div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeHtml(addr.note)}</div>` : ''}
+          ${isSel ? `<span class="addr-saved-pill">✓ محفوظ تلقائياً للطلبات القادمة</span>` : ''}
         </div>
-        <span class="radio-dot" style="${addr.id === state.selectedAddressId ? 'border-color:var(--primary);' : ''}"></span>
-      </button>`
+        <div class="addr-card-side">
+          <span class="radio-dot" style="${isSel ? 'border-color:var(--primary);' : ''}"></span>
+          <button type="button" class="addr-del-btn" data-del-addr="${escapeHtml(addr.id)}" aria-label="حذف العنوان">حذف</button>
+        </div>
+      </div>`;
+        }
       )
       .join('');
 
-    container.querySelectorAll('[data-pick-addr]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.selectedAddressId = btn.dataset.pickAddr;
+    container.querySelectorAll('[data-pick-addr]').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-del-addr]')) return;
+        state.selectedAddressId = card.dataset.pickAddr;
+        userAddressesDirty = true;
         persist();
         closeSheet('sheet-address');
         renderHome();
         if (state.currentView === 'cart') renderCart();
-        showToast('تم تحديث عنوان التوصيل');
+        if (state.currentView === 'payment') renderPayment();
+        showToast('تم اختيار وحفظ عنوان التوصيل للطلبات القادمة ✓', 'success');
+      });
+    });
+
+    container.querySelectorAll('[data-del-addr]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const delId = btn.dataset.delAddr;
+        sessionDeletedAddrIds.add(delId);
+        state.addresses = state.addresses.filter((a) => a.id !== delId);
+        if (state.selectedAddressId === delId) {
+          state.selectedAddressId = state.addresses[0]?.id || '';
+        }
+        userAddressesDirty = true;
+        persist();
+        renderAddresses();
+        renderHome();
+        if (state.currentView === 'cart') renderCart();
+        if (state.currentView === 'payment') renderPayment();
+        showToast('تم حذف العنوان');
       });
     });
   }
@@ -2733,9 +2858,17 @@
           <button type="button" id="btn-orders-open-admin" class="sync-retry-btn">عرض الكل</button>
         </div>`
       : '';
+    const pendingMineCount = state.orders.filter((o) => o && o.syncPending).length;
+    const pendingBanner = (pendingMineCount > 0 && fbDb)
+      ? `<div class="sync-banner-card">
+          <span>⏳ يوجد ${pendingMineCount} طلب محفوظ محلياً بانتظار المزامنة للسحابة</span>
+          <button type="button" id="btn-orders-sync-pending" class="sync-retry-btn">مزامنة الآن</button>
+        </div>`
+      : '';
     if (state.orders.length === 0) {
       container.innerHTML = `
         ${errBanner}
+        ${pendingBanner}
         ${adminHint}
         <div class="panel-card empty-cart-box">
           <p>لا توجد طلبات سابقة مرتبطة بهذا الحساب حتى الآن.</p>
@@ -2746,29 +2879,43 @@
       return;
     }
 
-    container.innerHTML = errBanner + adminHint + state.orders
+    container.innerHTML = errBanner + pendingBanner + adminHint + state.orders
       .map((order) => {
         const st = STATUS_META[order.statusIndex] || STATUS_META[0];
+        const itemsCount = Array.isArray(order.items) ? order.items.length : 0;
+        const addrLabel = order.address?.label || order.address?.street || 'عنوان مسجل';
+        const grand = Number(order.totals?.grandTotal || 0);
         return `
           <div class="order-card">
             <div class="order-card-head">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <strong style="font-size:14px; direction:ltr;">${escapeHtml(order.code)}</strong>
+                <strong style="font-size:14px; direction:ltr;">${escapeHtml(order.code || order.id)}</strong>
                 ${order.syncPending ? '<span class="order-sync-badge">⏳ محفوظ محلياً</span>' : ''}
               </div>
               <span class="order-status-badge ${st.cls}">${st.label}</span>
             </div>
             <div style="font-size:12px; color:var(--text-secondary);">
-              ${escapeHtml(order.createdAt)} • ${order.items.length} عنصر • ${escapeHtml(order.address.label)}
+              ${escapeHtml(order.createdAt || '')} • ${itemsCount} عنصر • ${escapeHtml(addrLabel)}
             </div>
             <div class="order-card-head" style="margin-top:4px;">
-              <strong style="font-size:14.5px;">${fmt(order.totals.grandTotal)}</strong>
-              <button type="button" class="link-dotted" style="color:var(--primary);" data-open-order="${order.id}">تتبع وتفاصيل</button>
+              <strong style="font-size:14.5px;">${fmt(grand)}</strong>
+              <button type="button" class="link-dotted" style="color:var(--primary);" data-open-order="${escapeHtml(order.id)}">تتبع وتفاصيل</button>
             </div>
           </div>`;
       })
       .join('');
 
+    $('#btn-orders-sync-pending')?.addEventListener('click', async () => {
+      showToast('جاري مزامنة الطلبات المحلية للسحابة...');
+      const count = await syncPendingOrdersToCloud();
+      if (count > 0) {
+        state.ordersSyncError = '';
+        showToast(`✓ تمت مزامنة ${count} طلب بنجاح`, 'success');
+      } else if (state.ordersSyncError) {
+        showToast(state.ordersSyncError, 'error', 4600);
+      }
+      renderOrders();
+    });
     $('#btn-orders-open-admin')?.addEventListener('click', () => { state.adminTab = 'orders'; showView('admin'); });
     container.querySelectorAll('[data-open-order]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3917,8 +4064,9 @@
         zone,
         governorate
       };
-      state.addresses.unshift(addr);
-      state.selectedAddressId = addr.id;
+      state.addresses = mergeAddresses([addr], state.addresses);
+      state.selectedAddressId = state.addresses[0]?.id || addr.id;
+      userAddressesDirty = true;
       persist();
       e.target.reset();
       setAddrZoneUI('local');
@@ -3926,7 +4074,7 @@
       renderHome();
       if (state.currentView === 'cart') renderCart();
       if (state.currentView === 'payment') renderPayment();
-      showToast(zone === 'governorate' ? `تم حفظ عنوان الشحن (${governorate}) ✓` : 'تم حفظ العنوان الجديد', 'success');
+      showToast(zone === 'governorate' ? `تم حفظ عنوان الشحن (${governorate}) تلقائياً لكل طلباتك ✓` : 'تم حفظ العنوان تلقائياً لكل طلباتك القادمة ✓', 'success');
     });
 
     // Payment Options
@@ -4091,54 +4239,154 @@
       if (fbUsersUnsub) { try { fbUsersUnsub(); } catch {} fbUsersUnsub = null; }
 
       if (!fbUser) {
+        cloudUserLoaded = false;
+        userAddressesDirty = false;
+        sessionDeletedAddrIds.clear();
         state.user = null;
         state.allUsers = [];
         adminOrdersLoaded = false;
         adminSeenOrderIds = new Set();
         stopIncomingOrderAlert();
+        const guest = loadJsonKey(STORAGE_KEY) || {};
+        if (!guest.user) {
+          applyUserBucket(guest);
+        } else {
+          state.addresses = [];
+          state.selectedAddressId = '';
+          state.orders = [];
+        }
         renderAuthUI();
         renderHome();
+        if (state.currentView === 'cart') renderCart();
+        if (state.currentView === 'orders') renderOrders();
+        if (document.getElementById('sheet-address')?.classList.contains('is-open')) renderAddresses();
         return;
       }
 
       const email = String(fbUser.email || '').trim().toLowerCase();
+      const guestSnapshot = loadJsonKey(STORAGE_KEY) || {};
+      const hasGuestData = !guestSnapshot.user;
+      const localBucket = loadJsonKey(userDataKey(email)) || {};
+      const localAddresses = mergeAddresses(
+        localBucket.addresses,
+        hasGuestData ? guestSnapshot.addresses : [],
+        sessionDeletedAddrIds
+      );
+      const guestOrdersForUser = hasGuestData
+        ? (guestSnapshot.orders || []).filter((o) => o && (o.customerEmail === 'زائر' || String(o.customerEmail || '').toLowerCase() === email))
+        : [];
+      const inMemoryMine = (state.orders || []).filter((o) => o && (String(o.customerEmail || '').toLowerCase() === email || (hasGuestData && o.customerEmail === 'زائر')));
+      const localOrders = mergeOrderLists(localBucket.orders || [], mergeOrderLists(inMemoryMine, guestOrdersForUser));
+      const hadUnsyncedGuestAddr = hasGuestData && cleanAddresses(guestSnapshot.addresses).length > 0;
+
+      cloudUserLoaded = false;
       state.user = {
         email,
         name: fbUser.displayName || email.split('@')[0],
         picture: fbUser.photoURL || '',
         provider: 'google'
       };
+      state.cart = (localBucket.cart && localBucket.cart.length > 0)
+        ? localBucket.cart
+        : (hasGuestData && guestSnapshot.cart?.length ? guestSnapshot.cart : state.cart);
+      state.appliedCoupon = localBucket.appliedCoupon || state.appliedCoupon || '';
+      state.addresses = localAddresses;
+      const preferredSel = localBucket.selectedAddressId && localBucket.selectedAddressId !== 'addr-default'
+        ? localBucket.selectedAddressId
+        : (hasGuestData ? guestSnapshot.selectedAddressId : '');
+      state.selectedAddressId = state.addresses.some((a) => a.id === preferredSel)
+        ? preferredSel
+        : (state.addresses[0]?.id || '');
+      state.orders = localOrders;
+      if (Number.isFinite(Number(localBucket.bonusPoints))) {
+        state.bonusPoints = Math.max(0, Math.round(Number(localBucket.bonusPoints)));
+      }
+      if (Array.isArray(localBucket.bonusHistory)) {
+        state.bonusHistory = localBucket.bonusHistory.filter((h) => typeof h?.points === 'number');
+      }
+      if (hadUnsyncedGuestAddr) userAddressesDirty = true;
+
+      // Cache hydrated state locally immediately (skipCloud so we don't overwrite Firestore before snapshot!)
+      persist({ skipCloud: true });
       renderAuthUI();
       renderHome();
+      if (state.currentView === 'cart') renderCart();
+      if (state.currentView === 'payment') renderPayment();
+      if (state.currentView === 'orders') renderOrders();
+      if (document.getElementById('sheet-address')?.classList.contains('is-open')) renderAddresses();
 
-      // Sync customer's addresses & loyalty points live
+      // Sync customer's addresses & loyalty points live (merge cloud + local safely)
       fbUserUnsub = fbDb.collection('users').doc(email).onSnapshot((doc) => {
+        cloudUserLoaded = true;
         if (doc.exists) {
           const data = doc.data();
-          if (Array.isArray(data.addresses)) {
-            const cleaned = cleanAddresses(data.addresses);
-            state.addresses = cleaned;
-            state.selectedAddressId = cleaned.some((a) => a.id === data.selectedAddressId)
-              ? data.selectedAddressId
-              : (cleaned[0]?.id || '');
-            // Also clean legacy dummy address out of Firestore user profile if it existed
-            if (cleaned.length !== data.addresses.length && fbDb && fbAuth?.currentUser) {
-              fbDb.collection('users').doc(email).set({
-                addresses: cleaned,
-                selectedAddressId: state.selectedAddressId
-              }, { merge: true }).catch(() => {});
-            }
-          }
+          const hasCloudAddrs = Array.isArray(data.addresses);
+          const cloudClean = hasCloudAddrs ? cleanAddresses(data.addresses) : [];
+          const mergedAddrs = mergeAddresses(
+            userAddressesDirty ? state.addresses : cloudClean,
+            userAddressesDirty ? cloudClean : state.addresses,
+            sessionDeletedAddrIds
+          );
+          const cloudHadDummy = hasCloudAddrs && cloudClean.length !== data.addresses.length;
+          const localHadExtra = mergedAddrs.length !== cloudClean.length;
+          state.addresses = mergedAddrs;
+
+          const pickCandidate = userAddressesDirty ? state.selectedAddressId : (data.selectedAddressId || state.selectedAddressId);
+          state.selectedAddressId = mergedAddrs.some((a) => a.id === pickCandidate)
+            ? pickCandidate
+            : (mergedAddrs[0]?.id || '');
+
           if (Number.isFinite(Number(data.bonusPoints))) {
             state.bonusPoints = Math.max(0, Math.round(Number(data.bonusPoints)));
           }
           if (Array.isArray(data.bonusHistory)) {
             state.bonusHistory = data.bonusHistory.filter((h) => typeof h?.points === 'number');
           }
-          renderHome();
-          if (state.currentView === 'payment') renderPayment();
+
+          // Persist merged profile locally for instant offline load next time
+          saveLocalUserSnapshot(email);
+
+          // Push back to Firestore if local/guest added addresses, user edited, or legacy dummy was cleaned
+          if ((localHadExtra || cloudHadDummy || userAddressesDirty) && fbDb && fbAuth?.currentUser) {
+            const selAddr = mergedAddrs.find((a) => a.id === state.selectedAddressId) || mergedAddrs[0];
+            const realPhone = (selAddr && selAddr.phone && selAddr.phone !== '01012345678') ? String(selAddr.phone).trim() : '';
+            const fixPayload = {
+              email,
+              name: state.user?.name || '',
+              addresses: mergedAddrs,
+              selectedAddressId: state.selectedAddressId,
+              updatedAtMs: Date.now()
+            };
+            if (realPhone) fixPayload.phone = realPhone;
+            fbDb.collection('users').doc(email).set(fixPayload, { merge: true }).catch(() => {});
+          }
+          userAddressesDirty = false;
+        } else if (state.addresses.length > 0 && fbDb && fbAuth?.currentUser) {
+          // Brand-new Firestore user doc: upload locally saved address immediately
+          const selAddr = state.addresses.find((a) => a.id === state.selectedAddressId) || state.addresses[0];
+          const realPhone = (selAddr && selAddr.phone && selAddr.phone !== '01012345678') ? String(selAddr.phone).trim() : '';
+          const initPayload = {
+            email,
+            name: state.user?.name || '',
+            picture: state.user?.picture || '',
+            addresses: state.addresses,
+            selectedAddressId: state.selectedAddressId,
+            bonusPoints: Math.max(0, Math.round(Number(state.bonusPoints || 0))),
+            bonusHistory: (state.bonusHistory || []).slice(0, 60),
+            updatedAtMs: Date.now()
+          };
+          if (realPhone) initPayload.phone = realPhone;
+          fbDb.collection('users').doc(email).set(initPayload, { merge: true }).catch(() => {});
+          userAddressesDirty = false;
         }
-      }, () => {});
+        renderHome();
+        if (state.currentView === 'cart') renderCart();
+        if (state.currentView === 'payment') renderPayment();
+        if (document.getElementById('sheet-address')?.classList.contains('is-open')) renderAddresses();
+      }, (err) => {
+        console.warn('User profile sync error:', err);
+        cloudUserLoaded = false;
+      });
 
       // Subscribe to orders & customer directory (owner sees ALL orders & customers across all devices)
       if (isAdminUser()) {
@@ -4166,21 +4414,22 @@
               startIncomingOrderAlert(newestPending);
             }
           }
-          // Merge cloud + local cache so offline/unsynced/legacy orders never vanish
+          // Merge cloud + ALL local cached orders (cloud wins on matching ID, local/legacy/offline orders never vanish)
           const localAll = mergeOrderLists(state.allOrders || [], loadJsonKey(ALL_ORDERS_KEY) || []);
-          const localPendingOnly = localAll.filter((o) => o && o.syncPending);
-          state.allOrders = mergeOrderLists(cloudList, localPendingOnly);
-          const myLocalPending = (state.orders || []).filter((o) => o && o.syncPending && String(o.customerEmail || '').toLowerCase() === email);
+          state.allOrders = mergeOrderLists(cloudList, localAll);
+          const myCached = loadJsonKey(userDataKey(email))?.orders || [];
+          const myLocalAll = mergeOrderLists(state.orders || [], myCached);
           state.orders = mergeOrderLists(
             cloudList.filter((o) => String(o.customerEmail || '').toLowerCase() === email),
-            myLocalPending
+            myLocalAll
           );
           saveOrdersCacheOnly();
           renderHome();
           if (state.currentView === 'admin') renderAdmin();
           if (state.currentView === 'orders') renderOrders();
           if (state.currentView === 'tracking') renderTracking();
-          if (localPendingOnly.length > 0) syncPendingOrdersToCloud();
+          if (document.getElementById('sheet-track')?.classList.contains('is-open')) renderTrackSheet();
+          if (localAll.some((o) => o && o.syncPending)) syncPendingOrdersToCloud();
         }, (err) => {
           state.ordersSyncError = formatFirestoreError(err);
           state.ordersSyncState = 'error';
@@ -4195,14 +4444,15 @@
             .map((d) => ({ id: d.id, ...d.data(), syncPending: false }))
             .sort((a, b) => orderSortTs(b) - orderSortTs(a));
           const cachedMine = loadJsonKey(userDataKey(email))?.orders || [];
-          const localKeep = mergeOrderLists(state.orders || [], cachedMine)
-            .filter((o) => o && o.syncPending);
+          // Merge cloud + ALL local orders so previous/offline/guest orders never vanish
+          const localKeep = mergeOrderLists(state.orders || [], cachedMine);
           state.orders = mergeOrderLists(cloudMine, localKeep);
           saveOrdersCacheOnly();
           renderHome();
           if (state.currentView === 'orders') renderOrders();
           if (state.currentView === 'tracking') renderTracking();
-          if (localKeep.length > 0) syncPendingOrdersToCloud();
+          if (document.getElementById('sheet-track')?.classList.contains('is-open')) renderTrackSheet();
+          if (localKeep.some((o) => o && o.syncPending)) syncPendingOrdersToCloud();
         }, (err) => {
           state.ordersSyncError = formatFirestoreError(err);
           state.ordersSyncState = 'error';

@@ -2729,6 +2729,49 @@ a {
   background: var(--primary-soft);
 }
 
+.addr-card-pick {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.addr-card-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.addr-saved-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #166534;
+  background: #dcfce7;
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-top: 5px;
+}
+
+.addr-del-btn {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.addr-del-btn:hover {
+  background: #fee2e2;
+}
+
 /* ============================================================
    LOYALTY BONUS WALLET & REWARDS
    ============================================================ */
